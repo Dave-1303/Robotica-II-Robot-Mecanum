@@ -3,11 +3,11 @@
 // Comandos: 1-4 elegir rueda | f adelante | r atras | s parar | + / - PWM de 10 en 10 | z conteo a cero
 
 // ---- Pines (rueda 1, 2, 3, 4) ----
-const int PIN_EN[4]  = {2, 3, 4, 5};       // PWM al ENA / ENB del driver
-const int PIN_IN1[4] = {6, 8, 10, 24};
-const int PIN_IN2[4] = {7, 9, 11, 25};
-const int PIN_A[4]   = {28, 30, 34, 36};   // amarillo
-const int PIN_B[4]   = {29, 31, 35, 37};   // verde
+const int PIN_EN[4]  = {2, 3, 5, 4};       // PWM al ENA / ENB (trasero: MOTORA = rueda 4, MOTORB = rueda 3)
+const int PIN_IN1[4] = {6, 8, 24, 10};
+const int PIN_IN2[4] = {7, 9, 25, 11};
+const int PIN_A[4]   = {28, 30, 36, 34};   // amarillo
+const int PIN_B[4]   = {29, 31, 37, 35};   // verde
 
 // ---- Datos ----
 const float CUENTAS_VUELTA = 900.0;   // 4X, medido en la P3
@@ -120,7 +120,10 @@ void loop() {
     Serial.print("rueda=");
     Serial.print(rueda + 1);
     Serial.print("  pwm=");
-    Serial.print(sentido * pwm);
+    Serial.print(pwm);           // el PWM guardado, aunque este parada
+    if (sentido > 0) Serial.print(" adelante");
+    else if (sentido < 0) Serial.print(" atras");
+    else Serial.print(" parada");
     Serial.print("  cuentas=");
     Serial.print(c);
     Serial.print("  vel=");

@@ -4,11 +4,11 @@
 // Robot con las ruedas en el aire. Solo se mueve una rueda a la vez.
 
 // ---- Pines (rueda 1, 2, 3, 4) ----
-const int PIN_EN[4]  = {2, 3, 4, 5};
-const int PIN_IN1[4] = {6, 8, 10, 24};
-const int PIN_IN2[4] = {7, 9, 11, 25};
-const int PIN_A[4]   = {28, 30, 34, 36};   // amarillo
-const int PIN_B[4]   = {29, 31, 35, 37};   // verde
+const int PIN_EN[4]  = {2, 3, 5, 4};       // PWM al ENA / ENB (trasero: MOTORA = rueda 4, MOTORB = rueda 3)
+const int PIN_IN1[4] = {6, 8, 24, 10};
+const int PIN_IN2[4] = {7, 9, 25, 11};
+const int PIN_A[4]   = {28, 30, 36, 34};   // amarillo
+const int PIN_B[4]   = {29, 31, 37, 35};   // verde
 
 // ---- Datos ----
 const float CUENTAS_VUELTA = 900.0;   // 4X, medido en la P3
