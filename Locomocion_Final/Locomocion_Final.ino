@@ -9,6 +9,8 @@
 // Arreglos [i] = RUEDA FISICA: 0 delantera izq (1), 1 delantera der (2),
 //                              2 trasera izq (3),   3 trasera der (4).
 // Comandos por USB: "vx,vy,omega" enteros en mm/s, mm/s y grados/s.
+// 26 oct: los comandos, avisos y telemetria van por PUERTO (Serial1, pines 0 y 1, desde la IdeaBoard),
+// definido en LocomocionInterrupts.h. Era Serial (USB).
 // ============================================================================
 #include <Arduino.h>
 #include <math.h>
@@ -138,7 +140,7 @@ void avisarFalla(const char* motivo, int rueda) {
   reiniciarControl();
   char buf[64];
   const int n = snprintf(buf, sizeof(buf), "FALLA,%s,%d\n", motivo, rueda + 1);
-  if (n > 0 && Serial.availableForWrite() >= n) Serial.write((const uint8_t*)buf, n);
+  if (n > 0 && PUERTO.availableForWrite() >= n) PUERTO.write((const uint8_t*)buf, n);   // 26 oct: era Serial
 }
 
 // ---------------------------------------- 1) Velocidad de cada rueda --------
@@ -236,8 +238,8 @@ void registrar(uint32_t tMs, uint32_t du) {
     (unsigned long)tMs, (unsigned long)du,
     ref[0], w[0], pwm[0], ref[1], w[1], pwm[1], ref[2], w[2], pwm[2], ref[3], w[3], pwm[3],
     vxEst, vyEst, wzEst, (unsigned long)tEjecUs);
-  if (n > 0 && n < (int)sizeof(buf) && Serial.availableForWrite() >= n)
-    Serial.write((const uint8_t*)buf, n);
+  if (n > 0 && n < (int)sizeof(buf) && PUERTO.availableForWrite() >= n)   // 26 oct: era Serial
+    PUERTO.write((const uint8_t*)buf, n);
 }
 
 // 5 oct: telemetria segun el modo elegido con t (formato del Serial Plotter en 1 y 2).
@@ -256,8 +258,8 @@ void imprimirTelemetria(uint32_t tMs, uint32_t du) {
                  long(c.vx_mm_s), vxEst * 1000.0f, long(c.vy_mm_s), vyEst * 1000.0f,
                  long(c.omega_grados_s), wzEst * 180.0f / 3.14159265f);
   }
-  if (n > 0 && n < (int)sizeof(buf) && Serial.availableForWrite() >= n)
-    Serial.write((const uint8_t*)buf, n);
+  if (n > 0 && n < (int)sizeof(buf) && PUERTO.availableForWrite() >= n)   // 26 oct: era Serial
+    PUERTO.write((const uint8_t*)buf, n);
 }
 
 // ---------------------------------------------------- Bucle temporizado -----

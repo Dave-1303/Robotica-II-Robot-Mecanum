@@ -2,7 +2,7 @@
 
 /*
  * MT9005 - Primeros tres puntos del modulo de locomocion.
- * Boton e IR: interrupciones GPIO. Antirrebote y LED: IntervalTimer.
+ * Boton e IR: interrupciones GPIO. Antirrebote (boton e IR, 27 oct) y LED: IntervalTimer.
  * USB: recepcion por el core de Teensyduino; parser y avisos fuera de ISR.
  * Incluir este archivo SOLO desde el sketch principal.
  * No incluye encoders, cinematica, PID ni PWM de movimiento.
@@ -36,10 +36,16 @@ constexpr bool POLARIDAD_IR_CONFIRMADA = true;   // 5 oct: era false
 
 constexpr uint32_t ANTIRREBOTE_BOTON_MS = 30; // Poner 0 si se usa filtro RC.
 constexpr uint32_t IR_LIBRE_ESTABLE_MS = 100; // Solo para permitir rearmar.
+constexpr uint32_t IR_CONFIRMA_MS = 20;       // 27 oct: antirrebote del IR (el arranque de los motores lo activaba).
 constexpr uint32_t LED_SEMIPERIODO_MS = 250;
 constexpr uint32_t TICK_US = 1000;
 constexpr uint8_t PRIORIDAD_GPIO = 64;
 constexpr uint8_t PRIORIDAD_TIMER = 96; // Numero menor = mayor prioridad.
+
+// 26 oct: los comandos llegan de la IdeaBoard por los pines 0 (RX1) y 1 (TX1). Era el USB (Serial).
+// Para volver al USB: poner Serial aqui y quitar las dos lineas addMemoryFor... de iniciar().
+#define PUERTO Serial1
+constexpr uint32_t BAUDIOS_PUERTO = 115200;
 
 // Adaptador de frenado para 4 motores / 2 drivers de 2 canales.
 // El modelo del driver aun NO se conoce: por defecto NO se escriben salidas.
@@ -110,6 +116,8 @@ static bool botonEstable = false; // Solo lo modifica el timer.
 static bool esperandoIRLibre = false;
 static bool irLibreEstable = false;
 static uint32_t inicioIRLibreMs = 0;
+static volatile bool irCandidato[2] = {false, false};   // 27 oct: IR activo, esperando IR_CONFIRMA_MS
+static volatile uint32_t inicioIRActivoMs[2] = {0, 0};
 static Velocidades velocidades;
 static IntervalTimer temporizador;
 
@@ -157,15 +165,21 @@ inline void isrBoton() {
   botonCandidato = digitalRead(PIN_BOTON) == NIVEL_BOTON_PRESIONADO;
   ultimoCambioBotonMs = millis();
 }
+// 27 oct: el flanco solo marca cuando se activo; frena el timer si sigue activo IR_CONFIRMA_MS (como el boton).
+inline void marcarIR(uint8_t i) {
+  if (POLARIDAD_IR_CONFIRMADA && !irCandidato[i] &&
+      digitalRead(PIN_IR[i]) == NIVEL_IR_DETECTADO[i]) {
+    irCandidato[i] = true;
+    inicioIRActivoMs[i] = millis();
+  }
+}
 inline void isrIR1() {
   GuardiaIRQ guardia;
-  if (POLARIDAD_IR_CONFIRMADA &&
-      digitalRead(PIN_IR[0]) == NIVEL_IR_DETECTADO[0]) pararPorIR(1);
+  marcarIR(0);
 }
 inline void isrIR2() {
   GuardiaIRQ guardia;
-  if (POLARIDAD_IR_CONFIRMADA &&
-      digitalRead(PIN_IR[1]) == NIVEL_IR_DETECTADO[1]) pararPorIR(2);
+  marcarIR(1);
 }
 
 inline void procesarPulsacion() {
@@ -200,8 +214,19 @@ inline void isrTick() {
   GuardiaIRQ guardia;
   const uint32_t ahora = millis();
   const uint8_t activos = mascaraIR();
-  if (activos) {
-    pararPorIR(activos); // Tambien detecta un nivel activo que ya estaba presente.
+  // 27 oct: un IR frena solo si lleva IR_CONFIRMA_MS activo, sin soltarse en ninguna lectura.
+  uint8_t confirmados = 0;
+  for (uint8_t i = 0; i < 2; ++i) {
+    if (!(activos & (1u << i))) irCandidato[i] = false;
+    else if (!irCandidato[i]) { irCandidato[i] = true; inicioIRActivoMs[i] = ahora; } // sin flanco
+    if (irCandidato[i] && uint32_t(ahora - inicioIRActivoMs[i]) >= IR_CONFIRMA_MS)
+      confirmados |= uint8_t(1u << i);
+  }
+  if (confirmados) {
+    pararPorIR(confirmados); // Tambien detecta un nivel activo que ya estaba presente.
+  } else if (activos) {
+    esperandoIRLibre = false; // Todavia no frena, pero tampoco esta libre para rearmar.
+    irLibreEstable = false;
   } else if (POLARIDAD_IR_CONFIRMADA) {
     if (!esperandoIRLibre) {
       esperandoIRLibre = true;
@@ -321,8 +346,8 @@ inline void procesarLinea(char* linea) {
 inline void recibirUSB() {
   if (respuesta[0]) return; // Backpressure; conserva la respuesta pendiente.
   // Maximo 64 bytes y una linea por llamada para dar tiempo a las otras tareas.
-  for (uint8_t n = 0; n < 64 && Serial.available() > 0; ++n) {
-    const int c = Serial.read();
+  for (uint8_t n = 0; n < 64 && PUERTO.available() > 0; ++n) {   // 26 oct: era Serial
+    const int c = PUERTO.read();
     if (c < 0) break;
     if (c == '\n') {
       if (descartarLinea) snprintf(respuesta, TX_TAM, "%s", errorLinea);
@@ -347,8 +372,8 @@ inline void recibirUSB() {
 }
 inline bool transmitirSinEsperar(const char* mensaje) {
   const size_t n = strlen(mensaje);
-  if (!Serial || Serial.availableForWrite() < int(n)) return false;
-  return Serial.write(reinterpret_cast<const uint8_t*>(mensaje), n) == n;
+  if (!PUERTO || PUERTO.availableForWrite() < int(n)) return false;   // 26 oct: era Serial
+  return PUERTO.write(reinterpret_cast<const uint8_t*>(mensaje), n) == n;
 }
 inline void actualizarUSB() {
   // Recoge eventos con IRQ bloqueadas solo durante la copia de bits.
@@ -363,7 +388,7 @@ inline void actualizarUSB() {
   bloqueadoPorAvisar |= (e & ARRANQUE_BLOQUEADO) != 0;
   estadoPorAvisar |= (e & CAMBIO_ESTADO) != 0;
 
-  const bool conectado = bool(Serial);
+  const bool conectado = bool(PUERTO);   // 26 oct: era Serial (Serial1 siempre da true)
   if (conectado != usbAnterior) {
     // No concatena una linea incompleta de una sesion USB con la siguiente.
     rxUsados = 0;
@@ -407,6 +432,12 @@ inline Velocidades comando() {
   return velocidades;
 }
 inline bool iniciar() {
+  // 26 oct: puerto por pines (Serial1) con bufferes mas grandes, para que quepan la telemetria y los avisos
+  static uint8_t bufferTx[256];
+  static uint8_t bufferRx[128];
+  PUERTO.begin(BAUDIOS_PUERTO);
+  PUERTO.addMemoryForWrite(bufferTx, sizeof(bufferTx));
+  PUERTO.addMemoryForRead(bufferRx, sizeof(bufferRx));
   pinMode(PIN_LED, OUTPUT);
   digitalWrite(PIN_LED, LOW);
   pinMode(PIN_BOTON, MODO_BOTON);
