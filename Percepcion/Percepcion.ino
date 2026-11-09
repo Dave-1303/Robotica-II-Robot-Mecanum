@@ -1,16 +1,16 @@
-// Percepcion: falda de deteccion del robot mecanum (Avance 2)
+// Percepcion: matriz de angulos y distancias del robot mecanum (Avance 2; 7 nov: corregido segun la revision)
 // IdeaBoard (ESP32). Placa en el IDE: "ESP32 Dev Module". Serial Monitor a 115200 con "Nueva linea".
 // Los 3 servos barren juntos +-45 grados; cada 40 ms se leen los 2 Sharp y el ToF.
-// Cada lectura se pasa al sistema del robot (x adelante, y izquierda, angulo positivo a la izquierda)
-// y se guarda en su sector de 5 grados: en cada sector gana la distancia mas corta.
-// La falda se arma siempre, pero solo se envia si se pide (USB y Bluetooth "Robot-Mecanum"):
-//   FALDA,t_ms,n,ang:dist,ang:dist,...   (ang en grados, dist en mm desde el centro del robot, 9999 = libre)
-// Lineas que empiezan con # son para esta placa (mayusculas o minusculas); cada una prende o apaga, como la v de P11:
-//   #falda -> la falda al final de cada pasada
-//   #crudo -> cada lectura: L,t_ms,s,sharp1_mV,sharp2_mV,tof_mm,estado_tof
-//   #centro -> los 3 servos quietos en el centro (ToF al frente, Sharp 1 a -45, Sharp 2 a +45); se sigue leyendo
-//   #zonas -> resumen de cada pasada en 5 zonas, en cm (lo mas cercano de cada zona):
-//             ZONAS_CM,t_ms,DER:..,DIAG_DER:..,FRENTE:..,DIAG_IZQ:..,IZQ:..,MAS_CERCA:angulo:cm
+// Cada lectura se pasa al centro del robot y cae en un angulo de la matriz, cada 5 grados,
+// como la tabla de la Tarea 3: 0 = derecha, 90 = frente, 180 = izquierda.
+// Donde dos sensores ven el mismo angulo se unifica con un promedio con pesos (w = 1/sigma^2, sigma de la Tarea 6).
+// La matriz se renueva al final de cada pasada (cada 0.72 s); se envia si se pide (USB y Bluetooth "Robot-Mecanum"):
+//   MATRIZ,t_ms,0:dist,5:dist,...,180:dist   (dist en cm desde el centro del robot, 999 = libre)
+// Lineas que empiezan con # son para esta placa (mayusculas o minusculas):
+//   #matriz -> prende o apaga la matriz al final de cada pasada
+//   #tabla  -> la ultima matriz una sola vez, en dos columnas (angulo, distancia)
+//   #crudo  -> prende o apaga cada lectura: L,t_ms,s,sharp1_mV,sharp2_mV,tof_mm,estado_tof
+//   #centro -> prende o apaga los servos quietos en el centro (ToF al frente, Sharp 1 a -45, Sharp 2 a +45)
 // Las demas lineas (vx,vy,w  t  ESTADO?  IR?) se pasan a la Teensy por el UART (IO32 TX, IO33 RX).
 // Si se corta el Bluetooth, se manda 0,0,0 a la Teensy.
 // Librerias: VL53L1X de Pololu; BluetoothSerial viene con el nucleo esp32.
@@ -49,40 +49,44 @@ const unsigned long T_MS = 40;         // 2 periodos de la senal del servo (50 H
 const float PASO = 5;                  // grados por ciclo: 5 / 0.040 s = 125 grados/s, pasada de 0.72 s
 const float BARRIDO = 45;              // +-45 alrededor del centro
 const int CICLOS_LECTURA = 1;          // leer cada ciclo = 40 ms (Sharp: una medicion cada 38.3 ms), una por sector de 5
+const float RETRASO_GRADOS = 4;        // 8 nov: medido comparando los dos sentidos del barrido (~31 ms a 125 grados/s)
 
 // ================= SENSORES =================
 // Sharp: L[cm] = A / (V[V] - B), valida de 10 a 80 cm (Tarea 6)
 const float SHARP_A[2] = {23.99, 23.99};   // Sharp 2: falta su curva (A2-05), por ahora la del Sharp 1
 const float SHARP_B[2] = {0.116, 0.116};
 const float SHARP_MIN_CM = 10;
-const float SHARP_MAX_CM = 80;
+const float SHARP_MAX_CM = 50;         // 8 nov: era 80; arriba de 50 cm la sigma pasa de 5 cm (Tarea 6) y salian lecturas falsas
 const int TOF_MIN_MM = 40;             // 4 cm minimo (hoja, 3.3)
-const int TOF_MAX_MM = 3000;           // tope de la falda
+const int TOF_MAX_MM = 3000;           // tope de la matriz (300 cm)
 const unsigned long TOF_BUDGET_US = 33000;   // minimo en modo largo (hoja, 2.5.2)
 const unsigned long TOF_PERIODO_MS = 40;     // una medicion cada 40 ms, igual que los Sharp
 const unsigned long TOF_SIN_DATOS_MS = 1000; // sin datos por 1 s -> se da por caido
 const unsigned long TOF_REINTENTO_MS = 3000; // intentar iniciarlo otra vez cada 3 s
 
-// ================= FALDA =================
-const int N_SECTORES = 37;             // de -90 a +90 grados, cada 5
-const float ANCHO_SECTOR = 5;
-const int LIBRE = 9999;
-// 27 oct: zonas de #zonas (sectores: der -90..-55, diag der -50..-20, frente -15..+15, diag izq +20..+50, izq +55..+90)
-const int N_ZONAS = 5;
-const char* NOMBRE_ZONA[N_ZONAS] = {"DER", "DIAG_DER", "FRENTE", "DIAG_IZQ", "IZQ"};
-const int PRIMER_SECTOR[N_ZONAS + 1] = {0, 8, 15, 22, 29, N_SECTORES};
+// ================= MATRIZ =================
+// 7 nov: angulos de 0 a 180 (0 = derecha, 90 = frente, 180 = izquierda), como la Tarea 3
+const int N_ANGULOS = 37;              // de 0 a 180 grados, cada 5
+const float PASO_MATRIZ = 5;
+const int LIBRE_CM = 999;              // ningun sensor vio algo en ese angulo
+// unificar: promedio con pesos w = 1/sigma^2 (sigma de la Tarea 6, entre 20 y 70 cm)
+const float SIGMA_CM[3] = {0.5, 5, 5};   // ToF, Sharp 1, Sharp 2
+const float DIFERENCIA_MAX_CM = 15;      // si dos lecturas difieren mas que esto, gana la mas cercana
 
 // ================= VARIABLES =================
 BluetoothSerial SerialBT;
 VL53L1X tof;
 
-int falda[N_SECTORES];
+float sumaWD[N_ANGULOS];               // pasada actual: suma de peso * distancia de cada angulo
+float sumaW[N_ANGULOS];                // pasada actual: suma de pesos (0 = sin datos)
+int matriz[N_ANGULOS];                 // ultima matriz completa, en cm (la que se envia)
+unsigned long tMatriz = 0;             // cuando se termino esa matriz (ms)
 float s = -BARRIDO;                    // posicion de los servos respecto al centro (grados)
 float sentido = 1;
 unsigned long tAnterior = 0;
 int ciclo = 0;
-bool verFalda = false;                 // al encender no se imprime nada (#falda la prende)
-bool verZonas = false;                 // 27 oct: resumen corto de cada pasada (#zonas)
+bool verMatriz = false;                // al encender no se imprime nada (#matriz la prende)
+int mvAnterior[2] = {0, 0};            // 8 nov: lectura anterior de cada Sharp (filtro de picos)
 bool modoCrudo = false;
 bool modoCentro = false;               // 26 oct: servos quietos en el centro para revisar la alineacion
 bool btConectado = false;
@@ -122,8 +126,9 @@ void setup() {
   Wire.setClock(400000);
   iniciarToF();
 
-  limpiarFalda();
-  enviar("INFO,PERCEPCION_LISTA,#falda_PARA_VER_LA_FALDA");
+  limpiarPasada();
+  for (int k = 0; k < N_ANGULOS; k++) matriz[k] = LIBRE_CM;
+  enviar("INFO,PERCEPCION_LISTA,#matriz_PARA_VER_LA_MATRIZ");
   tAnterior = millis();
 }
 
@@ -141,13 +146,12 @@ void loop() {
 
   ciclo++;
   if (ciclo % CICLOS_LECTURA == 0) tomarLecturas(ahora);
-  if (modoCentro) return;              // servos quietos: se lee, pero no se barre ni se envia la falda
+  if (modoCentro) return;              // servos quietos: se lee, pero no se barre ni se renueva la matriz
 
   bool extremo = (sentido > 0 && s >= BARRIDO) || (sentido < 0 && s <= -BARRIDO);
   if (extremo) {
-    if (verFalda) enviarFalda(ahora);
-    if (verZonas) enviarZonas(ahora);
-    limpiarFalda();
+    cerrarPasada(ahora);               // termino la pasada: queda lista la matriz nueva
+    if (verMatriz) enviarMatriz();
     sentido = -sentido;
   }
   s += sentido * PASO;
@@ -163,20 +167,28 @@ void moverServos(float offset) {
   for (int i = 0; i < 3; i++) ledcWrite(PIN_SERVO[i], cuentas);
 }
 
-// angulo del sensor i en el sistema del robot (grados)
-float anguloSensor(int i) {
-  return PHI_CENTRO[i] + SIGNO[i] * s;
+// angulo del sensor i en el sistema del robot (grados), con los servos en la posicion pos
+float anguloSensor(int i, float pos) {
+  return PHI_CENTRO[i] + SIGNO[i] * pos;
 }
 
 // ================= LECTURAS =================
 void tomarLecturas(unsigned long t) {
+  // 8 nov: la medicion llega con retraso, asi que se guarda con el angulo donde se midio de verdad
+  // (sin esto la matriz alternaba ~8 cm entre pasadas, segun el sentido del barrido)
+  float sLectura = modoCentro ? s : s - sentido * RETRASO_GRADOS;
+
   int mv[2];
   for (int k = 0; k < 2; k++) {
     mv[k] = leerSharp(PIN_SHARP[k]);
-    float v = mv[k] / 1000.0;
+    // 8 nov: los picos del Sharp suben el voltaje y duran una sola lectura (13-15 % de las lecturas):
+    // se usa la menor de dos lecturas seguidas
+    int mvFiltrado = min(mv[k], mvAnterior[k]);
+    mvAnterior[k] = mv[k];
+    float v = mvFiltrado / 1000.0;
     if (v > SHARP_B[k]) {
       float cm = SHARP_A[k] / (v - SHARP_B[k]);
-      if (cm >= SHARP_MIN_CM && cm <= SHARP_MAX_CM) agregarPunto(k + 1, anguloSensor(k + 1), cm * 10);
+      if (cm >= SHARP_MIN_CM && cm <= SHARP_MAX_CM) agregarPunto(k + 1, anguloSensor(k + 1, sLectura), cm * 10);
     }
   }
 
@@ -186,13 +198,13 @@ void tomarLecturas(unsigned long t) {
     mm = tofMm;
     est = tofEstado;
     tofNuevo = false;
-    if (est == 0 && mm >= TOF_MIN_MM && mm <= TOF_MAX_MM) agregarPunto(0, anguloSensor(0), mm);
+    if (est == 0 && mm >= TOF_MIN_MM && mm <= TOF_MAX_MM) agregarPunto(0, anguloSensor(0, sLectura), mm);
   }
 
   if (modoCrudo) {
-    // L,t_ms,s,sharp1_mV,sharp2_mV,tof_mm,estado_tof
+    // L,t_ms,s,sharp1_mV,sharp2_mV,tof_mm,estado_tof   (s = posicion con la que se guardo la lectura)
     char buf[80];
-    snprintf(buf, sizeof(buf), "L,%lu,%.1f,%d,%d,%d,%d", t, s, mv[0], mv[1], mm, est);
+    snprintf(buf, sizeof(buf), "L,%lu,%.1f,%d,%d,%d,%d", t, sLectura, mv[0], mv[1], mm, est);
     enviar(buf);
   }
 }
@@ -204,50 +216,71 @@ int leerSharp(int pin) {
   return suma / 4;
 }
 
-// ================= FALDA =================
-// lectura d (mm) del sensor i con angulo phi -> punto en el sistema del robot -> sector
+// ================= MATRIZ =================
+// lectura d (mm) del sensor i con angulo phi -> punto en el centro del robot -> angulo de la matriz
 void agregarPunto(int i, float phi, float d) {
   float r = R_SENSOR[i] + d;                    // del eje del servo al obstaculo
   float x = EJE_X[i] + r * cos(radians(phi));
   float y = EJE_Y[i] + r * sin(radians(phi));
-  float rho = sqrt(x * x + y * y);              // distancia desde el centro del robot
-  float alfa = degrees(atan2(y, x));            // angulo en el robot
-  int k = lround((alfa + 90) / ANCHO_SECTOR);
-  if (k < 0 || k >= N_SECTORES) return;
-  if (rho < falda[k]) falda[k] = rho;           // gana el obstaculo mas cercano
+  float rho = sqrt(x * x + y * y) / 10;         // distancia desde el centro del robot, en cm
+  float theta = degrees(atan2(y, x)) + 90;      // 7 nov: angulo de 0 a 180 (90 = frente)
+  int k = lround(theta / PASO_MATRIZ);
+  if (k < 0 || k >= N_ANGULOS) return;
+  unificar(k, rho, 1 / (SIGMA_CM[i] * SIGMA_CM[i]));
 }
 
-void limpiarFalda() {
-  for (int k = 0; k < N_SECTORES; k++) falda[k] = LIBRE;
-}
-
-void enviarFalda(unsigned long t) {
-  char buf[500];
-  int n = snprintf(buf, sizeof(buf), "FALDA,%lu,%d", t, N_SECTORES);
-  for (int k = 0; k < N_SECTORES && n < (int)sizeof(buf) - 12; k++) {
-    int ang = -90 + k * (int)ANCHO_SECTOR;
-    n += snprintf(buf + n, sizeof(buf) - n, ",%d:%d", ang, falda[k]);
-  }
-  enviar(buf);
-}
-
-// 27 oct: lo mas cercano de cada zona en cm, y el sector mas cercano de toda la falda
-void enviarZonas(unsigned long t) {
-  char buf[160];
-  int n = snprintf(buf, sizeof(buf), "ZONAS_CM,%lu", t);
-  int kCerca = -1;
-  for (int z = 0; z < N_ZONAS; z++) {
-    int minimo = LIBRE;
-    for (int k = PRIMER_SECTOR[z]; k < PRIMER_SECTOR[z + 1]; k++) {
-      if (falda[k] < minimo) minimo = falda[k];
-      if (falda[k] < LIBRE && (kCerca < 0 || falda[k] < falda[kCerca])) kCerca = k;
+// 7 nov: promedio con pesos (mas caso al sensor que varia menos).
+// Si la lectura nueva no se parece a lo que ya hay en ese angulo, gana la mas cercana (para no chocar).
+void unificar(int k, float d, float w) {
+  if (sumaW[k] > 0) {
+    float actual = sumaWD[k] / sumaW[k];
+    if (d > actual + DIFERENCIA_MAX_CM) return;   // mucho mas lejos: no cuenta
+    if (d < actual - DIFERENCIA_MAX_CM) {         // mucho mas cerca: se empieza con la nueva
+      sumaWD[k] = 0;
+      sumaW[k] = 0;
     }
-    if (minimo < LIBRE) n += snprintf(buf + n, sizeof(buf) - n, ",%s:%d", NOMBRE_ZONA[z], (minimo + 5) / 10);
-    else n += snprintf(buf + n, sizeof(buf) - n, ",%s:libre", NOMBRE_ZONA[z]);
   }
-  if (kCerca >= 0) snprintf(buf + n, sizeof(buf) - n, ",MAS_CERCA:%d:%d", -90 + kCerca * (int)ANCHO_SECTOR, (falda[kCerca] + 5) / 10);
-  else snprintf(buf + n, sizeof(buf) - n, ",MAS_CERCA:libre");
+  sumaWD[k] += w * d;
+  sumaW[k] += w;
+}
+
+// al final de cada pasada: el promedio de cada angulo pasa a la matriz y se limpia para la pasada siguiente
+void cerrarPasada(unsigned long t) {
+  for (int k = 0; k < N_ANGULOS; k++) {
+    if (sumaW[k] > 0) matriz[k] = lround(sumaWD[k] / sumaW[k]);
+    else matriz[k] = LIBRE_CM;
+  }
+  tMatriz = t;
+  limpiarPasada();
+}
+
+void limpiarPasada() {
+  for (int k = 0; k < N_ANGULOS; k++) {
+    sumaWD[k] = 0;
+    sumaW[k] = 0;
+  }
+}
+
+// MATRIZ,t_ms,0:dist,5:dist,...,180:dist
+void enviarMatriz() {
+  char buf[400];
+  int n = snprintf(buf, sizeof(buf), "MATRIZ,%lu", tMatriz);
+  for (int k = 0; k < N_ANGULOS && n < (int)sizeof(buf) - 10; k++)
+    n += snprintf(buf + n, sizeof(buf) - n, ",%d:%d", k * (int)PASO_MATRIZ, matriz[k]);
   enviar(buf);
+}
+
+// #tabla: la ultima matriz una sola vez, en dos columnas (como la tabla de la Tarea 3)
+void enviarTabla() {
+  char buf[40];
+  snprintf(buf, sizeof(buf), "TABLA,%lu", tMatriz);
+  enviar(buf);
+  enviar("angulo_grados,distancia_cm");
+  for (int k = 0; k < N_ANGULOS; k++) {
+    snprintf(buf, sizeof(buf), "%d,%d", k * (int)PASO_MATRIZ, matriz[k]);
+    enviar(buf);
+  }
+  enviar("FIN_TABLA");
 }
 
 // ================= ToF =================
@@ -325,9 +358,11 @@ void leerEntrada(Stream& entrada, Linea& l, bool esTeensy) {
 
 void procesarLinea(const char* txt) {
   if (txt[0] == '#') {
-    if (strcasecmp(txt, "#falda") == 0) {
-      verFalda = !verFalda;
-      enviar(verFalda ? "INFO,FALDA,SI" : "INFO,FALDA,NO");
+    if (strcasecmp(txt, "#matriz") == 0) {
+      verMatriz = !verMatriz;
+      enviar(verMatriz ? "INFO,MATRIZ,SI" : "INFO,MATRIZ,NO");
+    } else if (strcasecmp(txt, "#tabla") == 0) {
+      enviarTabla();
     } else if (strcasecmp(txt, "#crudo") == 0) {
       modoCrudo = !modoCrudo;
       enviar(modoCrudo ? "INFO,CRUDO,SI" : "INFO,CRUDO,NO");
@@ -337,12 +372,9 @@ void procesarLinea(const char* txt) {
         s = 0;                         // comando 90 en los 3 servos
         moverServos(s);
       }
-      limpiarFalda();                  // al seguir, la primera falda sale a medias (arranca en el centro)
+      limpiarPasada();                 // al seguir, la primera matriz sale a medias (arranca en el centro)
       enviar(modoCentro ? "INFO,CENTRO,SI" : "INFO,CENTRO,NO");
-    } else if (strcasecmp(txt, "#zonas") == 0) {
-      verZonas = !verZonas;
-      enviar(verZonas ? "INFO,ZONAS,SI" : "INFO,ZONAS,NO");
-    } else enviar("ERR,COMANDO (#falda, #crudo, #centro o #zonas)");
+    } else enviar("ERR,COMANDO (#matriz, #tabla, #crudo o #centro)");
     return;
   }
   // todo lo demas es para la Teensy (vx,vy,w  t  ESTADO?  IR?)
