@@ -19,6 +19,8 @@
 # Sale: "vx,vy,w" (mm/s, mm/s, grados/s); la IdeaBoard se lo pasa a la Teensy.
 # Correr por SSH:  python3 navegacion.py         (con --seco hace todo pero no mueve los motores;
 #                                                 con --casa usa la ruta corta de prueba RUTA_CASA)
+# 27 nov: con --ver abre una ventana con lo que ve la camara. Correrlo desde la Terminal del escritorio
+#         (por VNC), no por SSH. En la presentacion se corre sin --ver.
 # Se detiene con Ctrl+C, con el boton de la Teensy o si se cae el SSH. Siempre termina mandando 0,0,0.
 # Guarda un registro .csv y fotos de cada cambio de estado en la carpeta registros/.
 
@@ -84,9 +86,9 @@ K_AR_W = 1.0            # grados/s por grado
 W_AR_MAX = 20           # grados/s
 D_LATERAL_M = 0.8       # de cerca la perspectiva ya se nota: ahi se corrige de lado
 K_AR_VY = 2000          # mm/s por unidad de asimetria
-VY_AR_MAX = 60          # mm/s
+VY_AR_MAX = 0           # mm/s. 27 nov plan B: de lado no arranca (era 60)
 SIGNO_VY = 1            # +1 si vy positivo mueve el robot a la izquierda (CONFIRMAR con 0,50,0)
-TOL_D_M, TOL_ANG, TOL_ASIM = 0.03, 3.0, 0.01
+TOL_D_M, TOL_ANG, TOL_ASIM = 0.03, 3.0, 1.0   # 27 nov plan B: sin vy no se corrige la asimetria (era 0.01)
 N_ALINEADO = 5          # ciclos seguidos alineado para darlo por acoplado
 
 MAX_FOTOS = 60
@@ -480,10 +482,15 @@ def parar(signum, frame):
 
 def main():
     seco = "--seco" in sys.argv
+    ver = "--ver" in sys.argv   # 27 nov: ventana con la camara
+    if ver and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        sys.exit("--ver necesita el escritorio: correrlo desde la Terminal del VNC")
     if "--casa" in sys.argv:
         RUTA[:] = RUTA_CASA
         print("RUTA DE LA CASA:", RUTA)
     import vision          # aqui y no arriba: asi la maquina se puede probar en la PC sin OpenCV
+    if ver:
+        import cv2
 
     signal.signal(signal.SIGTERM, parar)                # pkill
     if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
@@ -536,6 +543,10 @@ def main():
                 enlace.escribir("ESTADO?")
                 tPregunta = t
 
+            if ver:   # 27 nov: lo mismo que las fotos del registro (cuenta en los ms del ciclo)
+                cv2.imshow("camara", vision.dibujar(img, conos, pareja, aruco, f"{maq.estado} P{maq.punto + 1}"))
+                cv2.waitKey(1)
+
             # registro, avisos y fotos
             avisos = enlace.avisos + maq.avisos
             enlace.avisos = []
@@ -564,6 +575,8 @@ def main():
         enlace.cerrar()                  # siempre 0,0,0
         cam.cerrar()
         reg.cerrar()
+        if ver:
+            cv2.destroyAllWindows()
         try:
             print("\nDetenido. Registro en", reg.base + ".csv")
         except OSError:

@@ -73,6 +73,8 @@ def buscarConos(img):
             continue
         if y + h >= ALTO - 2:        # cortado abajo: el alto no sirve para la distancia
             continue
+        if x <= 1 or x + w >= ANCHO - 2:   # 27 nov: cortado a un lado (pareja a ~0.5 m): pierde la punta y el centro se corre
+            continue
         cx = x + w / 2
         conos.append({"cx": cx, "alto": h, "caja": (x, y, w, h),
                       "d": F_PX * H_CONO_M / h,     # d = f * H / h (camara estenopeica), distancia hacia adelante
