@@ -60,7 +60,9 @@ constexpr float FACTOR_TRASPASO = 0.3f;  // 1 = sin salto al pasar al PI; bajar 
                                          // 5 oct: era 1.0 (pidiendo 5 rad/s llegaba a 8-9 en el aire y ~7 en el piso)
 
 // PI por rueda fisica (error en rad/s -> PWM). Metodo lambda, lambda = 0.30 s.
-constexpr float KP[4]  = {1.26680229f, 1.17103226f, 1.34384833f, 0.98344278f};
+// 26 nov: KP x4 (antes {1.2668, 1.1710, 1.3438, 0.9834}, del aire con tau ~0.07 s).
+// En el piso tau ~0.25 s y KP = tau/(K*lambda), KI = 1/(K*lambda) no cambia.
+constexpr float KP[4]  = {5.06720916f, 4.68412904f, 5.37539332f, 3.93377112f};
 constexpr float KI[4]  = {18.60252096f, 22.27672532f, 22.70939295f, 18.74861700f};
 constexpr float KAW    = 3.33333333f;    // 1/s = 1/lambda, anti-windup por back-calculation
 
@@ -70,6 +72,10 @@ constexpr float FF_U0[4][2] = {{116.6f, 131.4f}, {102.3f, 116.0f},
                                {104.8f, 105.2f}, {116.4f, 120.0f}};
 constexpr float FF_M[4][2]  = {{9.80f, 8.43f}, {10.68f, 9.48f},
                                {10.18f, 10.96f}, {10.13f, 9.90f}};
+// 26 nov: en el piso cada rueda pide mas PWM que en el aire (registro t=3 con 50,0,0 y 100,0,0).
+// Promedio de dos puntos: PWM con que se para (~0 rad/s) y PWM medio a 3.33 rad/s, menos la tabla.
+// Sin esto, a 50 mm/s el PI bajaba el PWM a ~150, la rueda se paraba y el robot iba a saltos.
+constexpr float FF_PISO[4] = {43.0f, 57.0f, 46.0f, 48.0f};
 
 // Protecciones (heredadas de las pruebas).
 constexpr int PWM_ALTO = 180, PERIODOS_SIN_PULSOS = 15;   // 0.75 s
@@ -196,7 +202,7 @@ int controlar(int i, float dt) {
 
   const int s = deseado > 0 ? 0 : 1;
   const float magRef = fmaxf(deseado * ref[i], 0.0f);
-  const float uff = FF_U0[i][s] + FF_M[i][s] * magRef;  // prealimentacion
+  const float uff = FF_U0[i][s] + FF_PISO[i] + FF_M[i][s] * magRef;  // prealimentacion (26 nov: + piso)
   const float e = deseado * (ref[i] - w[i]);           // error de magnitud
   float u;
   if (despegue[i]) {

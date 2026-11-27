@@ -11,6 +11,7 @@
 //   #tabla  -> la ultima matriz una sola vez, en dos columnas (angulo, distancia)
 //   #crudo  -> prende o apaga cada lectura: L,t_ms,s,sharp1_mV,sharp2_mV,tof_mm,estado_tof
 //   #centro -> prende o apaga los servos quietos en el centro (ToF al frente, Sharp 1 a -45, Sharp 2 a +45)
+//   #auto   -> 9 nov: prende o apaga la maquina de estados (pestana Comportamiento). Un comando vx,vy,w la apaga.
 // Las demas lineas (vx,vy,w  t  ESTADO?  IR?) se pasan a la Teensy por el UART (IO32 TX, IO33 RX).
 // Si se corta el Bluetooth, se manda 0,0,0 a la Teensy.
 // Librerias: VL53L1X de Pololu; BluetoothSerial viene con el nucleo esp32.
@@ -22,7 +23,7 @@
 // ================= PINES =================
 // servo 0 = ToF (SG92R), servo 1 = Sharp 1 (esquina derecha), servo 2 = Sharp 2 (esquina izquierda)
 const int PIN_SERVO[3] = {25, 26, 23};
-const int PIN_SHARP[2] = {34, 35};     // Sharp 1 y Sharp 2 (ADC1)
+const int PIN_SHARP[2] = {35, 34};     // Sharp 1 (derecha) y Sharp 2 (izquierda), ADC1. 9 nov: era {34, 35}, cruzados (prueba de la mano)
 const int PIN_SDA = 21;
 const int PIN_SCL = 22;
 const int PIN_TX_TEENSY = 32;          // al pin 0 (RX1) de la Teensy
@@ -52,11 +53,16 @@ const int CICLOS_LECTURA = 1;          // leer cada ciclo = 40 ms (Sharp: una me
 const float RETRASO_GRADOS = 4;        // 8 nov: medido comparando los dos sentidos del barrido (~31 ms a 125 grados/s)
 
 // ================= SENSORES =================
-// Sharp: L[cm] = A / (V[V] - B), valida de 10 a 80 cm (Tarea 6)
-const float SHARP_A[2] = {23.99, 23.99};   // Sharp 2: falta su curva (A2-05), por ahora la del Sharp 1
-const float SHARP_B[2] = {0.116, 0.116};
+// Sharp: L[cm] = A / (V[V] - B) - K
+// Sharp 1: curva de la Tarea 6 (10 a 80 cm). Sharp 2: medida el 9 nov (estereofon, 10 a 70 cm, error de 1 cm o menos)
+const float SHARP_A[2] = {23.99, 25.75};
+const float SHARP_B[2] = {0.116, 0.040};
+const float SHARP_K[2] = {0, 5.4};         // corrimiento: el Sharp no mide exactamente desde su cara
 const float SHARP_MIN_CM = 10;
-const float SHARP_MAX_CM = 50;         // 8 nov: era 80; arriba de 50 cm la sigma pasa de 5 cm (Tarea 6) y salian lecturas falsas
+// 8 nov: era 80; arriba de 50 cm la sigma pasa de 5 cm (Tarea 6) y salian lecturas falsas
+// 9 nov: Sharp 1 hasta 35 cm; barriendo da lecturas falsas de 41-49 cm (ruido de los servos), de lejos manda el ToF
+// 10 nov: Sharp 2 era 50; los dos hasta 35 cm, asi miden igual a los dos lados (lejos manda el ToF)
+const float SHARP_MAX_CM[2] = {35, 35};   // Sharp 1 (derecha), Sharp 2 (izquierda)
 const int TOF_MIN_MM = 40;             // 4 cm minimo (hoja, 3.3)
 const int TOF_MAX_MM = 3000;           // tope de la matriz (300 cm)
 const unsigned long TOF_BUDGET_US = 33000;   // minimo en modo largo (hoja, 2.5.2)
@@ -72,6 +78,11 @@ const int LIBRE_CM = 999;              // ningun sensor vio algo en ese angulo
 // unificar: promedio con pesos w = 1/sigma^2 (sigma de la Tarea 6, entre 20 y 70 cm)
 const float SIGMA_CM[3] = {0.5, 5, 5};   // ToF, Sharp 1, Sharp 2
 const float DIFERENCIA_MAX_CM = 15;      // si dos lecturas difieren mas que esto, gana la mas cercana
+// 10 nov: el frente es solo del ToF. Los Sharp quedan para los costados (0-45 y 135-180).
+//   El Sharp derecho, cuando apunta casi al frente, daba obstaculos falsos a ~42 cm en 75-85 grados,
+//   y como gana la lectura mas cercana, tapaba al ToF (el robot giraba o frenaba sin nada adelante).
+const float ANG_SOLO_TOF_MIN = 45;
+const float ANG_SOLO_TOF_MAX = 135;
 
 // ================= VARIABLES =================
 BluetoothSerial SerialBT;
@@ -152,6 +163,7 @@ void loop() {
   if (extremo) {
     cerrarPasada(ahora);               // termino la pasada: queda lista la matriz nueva
     if (verMatriz) enviarMatriz();
+    actualizarComportamiento();        // 9 nov: Tarea 8, decide y manda vx,0,w a la Teensy (si #auto esta prendido)
     sentido = -sentido;
   }
   s += sentido * PASO;
@@ -187,8 +199,8 @@ void tomarLecturas(unsigned long t) {
     mvAnterior[k] = mv[k];
     float v = mvFiltrado / 1000.0;
     if (v > SHARP_B[k]) {
-      float cm = SHARP_A[k] / (v - SHARP_B[k]);
-      if (cm >= SHARP_MIN_CM && cm <= SHARP_MAX_CM) agregarPunto(k + 1, anguloSensor(k + 1, sLectura), cm * 10);
+      float cm = SHARP_A[k] / (v - SHARP_B[k]) - SHARP_K[k];
+      if (cm >= SHARP_MIN_CM && cm <= SHARP_MAX_CM[k]) agregarPunto(k + 1, anguloSensor(k + 1, sLectura), cm * 10);
     }
   }
 
@@ -224,6 +236,7 @@ void agregarPunto(int i, float phi, float d) {
   float y = EJE_Y[i] + r * sin(radians(phi));
   float rho = sqrt(x * x + y * y) / 10;         // distancia desde el centro del robot, en cm
   float theta = degrees(atan2(y, x)) + 90;      // 7 nov: angulo de 0 a 180 (90 = frente)
+  if (i > 0 && theta > ANG_SOLO_TOF_MIN && theta < ANG_SOLO_TOF_MAX) return;   // 10 nov: Sharp al frente no cuenta
   int k = lround(theta / PASO_MATRIZ);
   if (k < 0 || k >= N_ANGULOS) return;
   unificar(k, rho, 1 / (SIGMA_CM[i] * SIGMA_CM[i]));
@@ -374,10 +387,15 @@ void procesarLinea(const char* txt) {
       }
       limpiarPasada();                 // al seguir, la primera matriz sale a medias (arranca en el centro)
       enviar(modoCentro ? "INFO,CENTRO,SI" : "INFO,CENTRO,NO");
-    } else enviar("ERR,COMANDO (#matriz, #tabla, #crudo o #centro)");
+    } else if (strcasecmp(txt, "#auto") == 0) {     // 9 nov: Tarea 8
+      if (autonomiaActiva()) apagarAutonomia();
+      else prenderAutonomia();
+    } else enviar("ERR,COMANDO (#matriz, #tabla, #crudo, #centro o #auto)");
     return;
   }
   // todo lo demas es para la Teensy (vx,vy,w  t  ESTADO?  IR?)
+  // 9 nov: un comando de velocidad manual le quita el control a la autonomia
+  if (autonomiaActiva() && strchr(txt, ',') != NULL) apagarAutonomia();
   Serial2.print(txt);
   Serial2.print('\n');
 }

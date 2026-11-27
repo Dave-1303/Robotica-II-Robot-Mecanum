@@ -1,0 +1,574 @@
+# Navegacion del proyecto (25 nov): maquina de estados en la Raspberry Pi 4
+# Parte de la Tarea 8 (DEAMBULAR y MIEDO, en comportamientos.py) y le agrega la ruta del croquis,
+# las parejas de conos y el ArUco de la base (vision.py).
+#
+#   ESPERA -> DEAMBULAR <-> MIEDO
+#             DEAMBULAR -> CONOS   -> DEAMBULAR (siguiente punto)
+#             DEAMBULAR -> ACOPLAR -> LLEGO
+#   ESPERA    = quieto hasta que la Teensy diga HABILITADO (boton). Tambien si se detiene en el camino.
+#   DEAMBULAR = el de la Tarea 8 + gira hacia el siguiente punto de la ruta (por estima)
+#   MIEDO     = el de la Tarea 8, igual
+#   CONOS     = va al centro de la pareja que ve la camara y la cruza. De cerca corrige la estima
+#               (rumbo y posicion) con donde el croquis dice que esta la pareja (seccion 8 del enunciado)
+#   ACOPLAR   = se centra (w), se endereza (vy) y se acerca (vx) al ArUco
+#   LLEGO     = quieto
+# En CONOS y ACOPLAR no se entra a MIEDO: los conos y la pared de la base tambien salen en la matriz.
+# Ahi guia la camara y los IR de la Teensy quedan de seguridad.
+#
+# Entra por el USB de la IdeaBoard: la matriz (#matriz) y las velocidades medidas de la Teensy (telemetria 2).
+# Sale: "vx,vy,w" (mm/s, mm/s, grados/s); la IdeaBoard se lo pasa a la Teensy.
+# Correr por SSH:  python3 navegacion.py         (con --seco hace todo pero no mueve los motores;
+#                                                 con --casa usa la ruta corta de prueba RUTA_CASA)
+# Se detiene con Ctrl+C, con el boton de la Teensy o si se cae el SSH. Siempre termina mandando 0,0,0.
+# Guarda un registro .csv y fotos de cada cambio de estado en la carpeta registros/.
+
+import glob
+import math
+import os
+import signal
+import sys
+import time
+
+from comportamientos import (calcularEstimulos, deambular, miedo, elegirSentidoMiedo,
+                             D_MIEDO_ENTRA_CM, D_MIEDO_SALE_CM, T_MIN_ESTADO_S, T_MIEDO_MAX_S)
+
+T_CICLO = 0.1           # s, 10 ciclos por segundo
+
+# ---- Ruta: croquis del enunciado (p. 4). APROXIMADA: ajustar con lo medido en el TEC ----
+# El robot arranca en el Inicio mirando hacia la salida del aula.
+# x = metros hacia adelante desde el Inicio, y = metros hacia la izquierda (negativo = derecha)
+# En las parejas se supone que la linea entre los dos conos es perpendicular al tramo que llega.
+# Si una pareja esta a otro angulo, se pone como cuarto valor (grados de la linea entre conos).
+RUTA = [
+    (2.8, 0.0, "conos"),    # P1 conos de la salida del aula
+    (3.2, 0.0, "punto"),    # P2 esquina del pasillo (gira a la derecha)
+    (3.2, -4.2, "conos"),   # P3 conos sobre el obstaculo fijo
+    (3.2, -6.5, "punto"),   # P4 frente a la puerta
+    (4.7, -6.5, "conos"),   # P5 conos de la puerta del F3-03
+    (7.7, -3.9, "conos"),   # P6 pareja en diagonal
+    (11.6, -2.5, "conos"),  # P7 pareja del pasillo entre mesas
+    (15.0, -2.7, "base"),   # P8 base con el ArUco
+]
+# Ruta corta para probar en el pasillo de la casa (python3 navegacion.py --casa):
+# una pareja de conos recta adelante y el ArUco pegado en la pared del fondo. Ajustar a lo que mida el pasillo.
+RUTA_CASA = [
+    (1.5, 0.0, "conos"),
+    (3.0, 0.0, "base"),
+]
+R_LLEGADA_M = 0.20      # a esta distancia del punto (o si ya lo paso) se da por alcanzado
+K_RUMBO = 1.0           # grados/s de giro por cada grado de error hacia el punto
+W_DESTINO_MAX = 40      # grados/s
+W_MAX = 45              # grados/s, limite total
+T_SIN_DESTINO_S = 2.0   # al salir de MIEDO avanza como en la Tarea 8 antes de volver a apuntar al punto
+
+# ---- CONOS ----
+D_VER_CONOS_M = 2.5     # mas lejos la pareja se ve muy chica
+TOL_CONOS_M = 2.0       # la pareja vista tiene que estar a menos de esto de donde dice el croquis
+V_CONOS = 150           # mm/s
+V_CONOS_CERCA = 100     # mm/s, con la pareja a menos de 1 m
+K_CONOS = 1.5           # grados/s por grado de error
+PASAR_M = 0.35          # cuanto sigue despues del centro de la pareja (que los conos queden atras al girar)
+D_COMPROMISO_M = 1.0    # vista mas cerca que esto, la cruza aunque la pierda (de cerca los conos salen de la imagen)
+T_PERDIDA_S = 2.0       # si no ve la pareja o el ArUco por mas tiempo, vuelve a DEAMBULAR
+CORREGIR_CON_CONOS = True
+D_CORREGIR_M = 1.5      # solo se corrige con la pareja cerca (de lejos la distancia es menos precisa)
+K_CORR = 0.3            # cuanto se acerca la estima a lo que dice la pareja en cada cuadro (0 a 1)
+TOL_TH_CORR = 45        # si el rumbo de la pareja difiere mas que esto, no se usa
+
+# ---- ACOPLAR ----
+D_VER_ARUCO_M = 3.0
+D_ACOPLE_M = 0.30       # distancia final camara-ArUco (ajustar con la base real)
+K_AR_VX = 300           # mm/s por metro de error
+V_AR_MAX = 100          # mm/s
+K_AR_W = 1.0            # grados/s por grado
+W_AR_MAX = 20           # grados/s
+D_LATERAL_M = 0.8       # de cerca la perspectiva ya se nota: ahi se corrige de lado
+K_AR_VY = 2000          # mm/s por unidad de asimetria
+VY_AR_MAX = 60          # mm/s
+SIGNO_VY = 1            # +1 si vy positivo mueve el robot a la izquierda (CONFIRMAR con 0,50,0)
+TOL_D_M, TOL_ANG, TOL_ASIM = 0.03, 3.0, 0.01
+N_ALINEADO = 5          # ciclos seguidos alineado para darlo por acoplado
+
+MAX_FOTOS = 60
+
+
+def limitar(v, maximo):
+    return max(-maximo, min(maximo, v))
+
+
+def normalizar(ang):
+    """Angulo en grados entre -180 y 180."""
+    return (ang + 180) % 360 - 180
+
+
+# ================= ESTIMA =================
+class Estima:
+    """Posicion por estima: x, y en m (marco del Inicio) y th en grados (+ = izquierda)."""
+    def __init__(self):
+        self.x = 0.0
+        self.y = 0.0
+        self.th = 0.0
+
+    def mover(self, vx, vy, w, dt):
+        """vx, vy en mm/s (marco del robot), w en grados/s, dt en s."""
+        a = math.radians(self.th + w * dt / 2)    # rumbo a la mitad del paso
+        self.x += (vx * math.cos(a) - vy * math.sin(a)) * dt / 1000
+        self.y += (vx * math.sin(a) + vy * math.cos(a)) * dt / 1000
+        self.th = normalizar(self.th + w * dt)
+
+    def aGlobal(self, xr, yr):
+        """De un punto en el marco del robot a coordenadas del Inicio."""
+        a = math.radians(self.th)
+        return self.x + xr * math.cos(a) - yr * math.sin(a), self.y + xr * math.sin(a) + yr * math.cos(a)
+
+
+# ================= MAQUINA DE ESTADOS =================
+class Maquina:
+    def __init__(self):
+        self.estado = "ESPERA"
+        self.tEntrada = 0.0
+        self.punto = 0                # indice en RUTA
+        self.estima = Estima()
+        self.e = None                 # ultimos estimulos (llega una matriz cada 0.72 s)
+        self.arrancado = False
+        self.sentidoMiedo = -1
+        self.tSalidaMiedo = -100.0
+        self.objetivoCruce = None     # punto un poco despues del centro de la pareja
+        self.dirCruce = (1.0, 0.0)    # direccion en que la cruza
+        self.dPareja = 99.0           # distancia a la que se vio la pareja la ultima vez
+        self.tVisto = 0.0             # ultima vez que se vio la pareja o el ArUco
+        self.nAlineado = 0
+        self.avisos = []              # cambios de estado para el registro
+
+    def cambiar(self, nuevo, t, aviso=""):
+        self.estado = nuevo
+        self.tEntrada = t
+        self.avisos.append(nuevo + (": " + aviso if aviso else ""))
+
+    def siguientePunto(self, t, aviso):
+        self.punto += 1
+        if self.punto >= len(RUTA):
+            self.punto = len(RUTA) - 1
+            self.cambiar("LLEGO", t, aviso)
+        elif self.estado != "DEAMBULAR":
+            self.cambiar("DEAMBULAR", t, aviso)
+        else:
+            self.avisos.append(aviso)
+
+    def distA(self, p):
+        return math.hypot(p[0] - self.estima.x, p[1] - self.estima.y)
+
+    def errorRumbo(self, px, py):
+        """Grados que le faltan para mirar hacia el punto (+ = girar a la izquierda)."""
+        rumbo = math.degrees(math.atan2(py - self.estima.y, px - self.estima.x))
+        return normalizar(rumbo - self.estima.th)
+
+    def alcanzado(self):
+        """El punto actual se da por alcanzado si esta cerca o si ya lo paso (visto desde el punto anterior)."""
+        px, py = RUTA[self.punto][0], RUTA[self.punto][1]
+        qx, qy = (RUTA[self.punto - 1][0], RUTA[self.punto - 1][1]) if self.punto > 0 else (0.0, 0.0)
+        dx, dy = px - qx, py - qy
+        yaPaso = (self.estima.x - px) * dx + (self.estima.y - py) * dy > 0
+        return yaPaso or self.distA((px, py)) < R_LLEGADA_M
+
+    def lineaPareja(self):
+        """Angulo (grados) de la linea entre los conos de la pareja actual, segun la ruta."""
+        p = RUTA[self.punto]
+        if len(p) > 3:
+            return p[3]
+        q = RUTA[self.punto - 1] if self.punto > 0 else (0.0, 0.0)
+        return math.degrees(math.atan2(p[1] - q[1], p[0] - q[0])) + 90   # perpendicular al tramo
+
+    def parejaEsperada(self, pareja, px, py):
+        """La pareja vista sirve si esta cerca y donde el croquis dice que va la siguiente."""
+        if pareja is None or pareja["d"] > D_VER_CONOS_M:
+            return False
+        gx, gy = self.estima.aGlobal(pareja["x"], pareja["y"])
+        return math.hypot(gx - px, gy - py) < TOL_CONOS_M
+
+    def corregirConPareja(self, pareja, px, py):
+        """Seccion 8: con la pareja cerca, la estima se acerca a lo que dice el croquis."""
+        # rumbo: la linea entre los conos se conoce del croquis; la vista desde el robot da el rumbo
+        thPareja = normalizar(self.lineaPareja() - pareja["linea"])
+        if abs(normalizar(thPareja - self.estima.th)) > 90:     # la linea no tiene sentido: 0 o 180
+            thPareja = normalizar(thPareja + 180)
+        dif = normalizar(thPareja - self.estima.th)
+        if abs(dif) > TOL_TH_CORR:
+            return                                               # no cuadra: mejor no usarla
+        self.estima.th = normalizar(self.estima.th + K_CORR * dif)
+        # posicion: el centro de la pareja esta donde dice el croquis
+        a = math.radians(self.estima.th)
+        xPareja = px - (pareja["x"] * math.cos(a) - pareja["y"] * math.sin(a))
+        yPareja = py - (pareja["x"] * math.sin(a) + pareja["y"] * math.cos(a))
+        self.estima.x += K_CORR * (xPareja - self.estima.x)
+        self.estima.y += K_CORR * (yPareja - self.estima.y)
+
+    def puntoDeCruce(self, pareja):
+        """Un poco despues del centro de la pareja, en la direccion en que se acerca el robot."""
+        gx, gy = self.estima.aGlobal(pareja["x"], pareja["y"])
+        dx, dy = gx - self.estima.x, gy - self.estima.y
+        n = math.hypot(dx, dy) or 1.0
+        self.dirCruce = (dx / n, dy / n)
+        return gx + PASAR_M * dx / n, gy + PASAR_M * dy / n
+
+    def cruzo(self):
+        """Ya llego al punto de cruce o lo paso."""
+        ox, oy = self.objetivoCruce
+        yaPaso = (self.estima.x - ox) * self.dirCruce[0] + (self.estima.y - oy) * self.dirCruce[1] > 0
+        return yaPaso or self.distA(self.objetivoCruce) < 0.05
+
+    def paso(self, t, eNuevo, pareja, aruco, habilitada):
+        """Un ciclo: revisa transiciones y devuelve (vx, vy, w)."""
+        if eNuevo is not None:
+            self.e = eNuevo
+        # Teensy detenida (boton, IR o falla): quieto; al volver a habilitarla sigue donde iba
+        if not habilitada:
+            if self.estado not in ("ESPERA", "LLEGO"):
+                self.cambiar("ESPERA", t, "Teensy detenida")
+            return 0, 0, 0
+        if self.estado == "LLEGO":
+            return 0, 0, 0
+        if self.estado == "ESPERA":
+            if self.e is None:
+                return 0, 0, 0                  # todavia no llega la primera matriz
+            if not self.arrancado:              # primera vez: la estima arranca en el Inicio
+                self.estima = Estima()
+                self.punto = 0
+                self.arrancado = True
+            self.cambiar("DEAMBULAR", t)
+
+        px, py, tipo = RUTA[self.punto]
+        tEst = t - self.tEntrada
+
+        # ---------- transiciones ----------
+        if self.estado == "DEAMBULAR":
+            if eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM and tEst >= T_MIN_ESTADO_S:
+                self.sentidoMiedo = elegirSentidoMiedo(eNuevo)
+                self.cambiar("MIEDO", t, f"frente a {eNuevo.distFrente:.0f} cm")
+            elif tipo == "conos" and self.parejaEsperada(pareja, px, py):
+                self.objetivoCruce = self.puntoDeCruce(pareja)
+                self.dPareja = pareja["d"]
+                self.tVisto = t
+                self.cambiar("CONOS", t, f"P{self.punto + 1} a {pareja['d']:.2f} m")
+            elif tipo == "base" and aruco is not None and aruco["d"] < D_VER_ARUCO_M:
+                self.nAlineado = 0
+                self.tVisto = t
+                self.cambiar("ACOPLAR", t, f"ArUco {aruco['id']} a {aruco['d']:.2f} m")
+            elif self.alcanzado():
+                nota = {"conos": " (conos no vistos)", "base": " (ArUco no visto)"}.get(tipo, "")
+                self.siguientePunto(t, f"P{self.punto + 1} por estima{nota}")
+        elif self.estado == "MIEDO":
+            if eNuevo is not None and tEst >= T_MIN_ESTADO_S:
+                frenteLibre = eNuevo.distFrente > D_MIEDO_SALE_CM
+                yaGiroMucho = tEst >= T_MIEDO_MAX_S and eNuevo.distFrente >= D_MIEDO_ENTRA_CM
+                if frenteLibre or yaGiroMucho:
+                    self.tSalidaMiedo = t
+                    self.cambiar("DEAMBULAR", t)
+        elif self.estado == "CONOS":
+            if pareja is not None and not self.parejaEsperada(pareja, px, py):
+                pareja = None                   # es otra pareja (por ejemplo, la siguiente): no sirve
+            if pareja is not None:
+                self.tVisto = t
+                self.dPareja = pareja["d"]
+                if CORREGIR_CON_CONOS and pareja["d"] < D_CORREGIR_M:
+                    self.corregirConPareja(pareja, px, py)
+                self.objetivoCruce = self.puntoDeCruce(pareja)
+            # un obstaculo ANTES de la pareja (no los conos, que estan a la distancia de la pareja): MIEDO
+            dPuerta = max(0.0, self.distA(self.objetivoCruce) - PASAR_M)    # m que faltan hasta la pareja
+            if (eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM and tEst >= T_MIN_ESTADO_S
+                    and dPuerta * 100 > eNuevo.distFrente + 30):
+                self.sentidoMiedo = elegirSentidoMiedo(eNuevo)
+                self.cambiar("MIEDO", t, f"obstaculo a {eNuevo.distFrente:.0f} cm antes de la pareja")
+            elif t - self.tVisto > T_PERDIDA_S and self.dPareja > D_COMPROMISO_M:
+                self.cambiar("DEAMBULAR", t, "se perdio la pareja")
+            elif self.cruzo():
+                self.siguientePunto(t, f"cruzo P{self.punto + 1}")
+        elif self.estado == "ACOPLAR":
+            if aruco is not None:
+                self.tVisto = t
+            elif t - self.tVisto > T_PERDIDA_S:
+                self.cambiar("DEAMBULAR", t, "se perdio el ArUco")
+
+        # ---------- acciones ----------
+        px, py, tipo = RUTA[self.punto]
+        if self.estado == "DEAMBULAR":
+            vx, w = deambular(self.e)
+            if t - self.tSalidaMiedo >= T_SIN_DESTINO_S:
+                err = self.errorRumbo(px, py)
+                w += limitar(K_RUMBO * err, W_DESTINO_MAX)
+                vx *= max(0.0, math.cos(math.radians(err)))   # si no tiene el punto al frente, gira primero
+            return vx, 0, limitar(w, W_MAX)
+        if self.estado == "MIEDO":
+            vx, w = miedo(self.sentidoMiedo)
+            return vx, 0, w
+        if self.estado == "CONOS":
+            # si la ve, apunta con la camara; si ya no la ve (de cerca), sigue por estima al punto de cruce
+            err = pareja["ang"] if pareja is not None else self.errorRumbo(*self.objetivoCruce)
+            v = V_CONOS if self.dPareja > 1.0 else V_CONOS_CERCA
+            return v * max(0.0, math.cos(math.radians(err))), 0, limitar(K_CONOS * err, W_DESTINO_MAX)
+        if self.estado == "ACOPLAR":
+            return self.acoplar(t, aruco)
+        return 0, 0, 0
+
+    def acoplar(self, t, aruco):
+        if aruco is None:
+            return 0, 0, 0                      # quieto mientras lo vuelve a ver
+        errD = aruco["d"] - D_ACOPLE_M
+        vx = max(-V_AR_MAX / 2, min(V_AR_MAX, K_AR_VX * errD))
+        w = limitar(K_AR_W * aruco["ang"], W_AR_MAX)            # centrarlo en la imagen
+        vy = 0.0
+        if aruco["d"] < D_LATERAL_M:                            # asim > 0: el robot esta a la izquierda
+            vy = -SIGNO_VY * limitar(K_AR_VY * aruco["asim"], VY_AR_MAX)
+        alineado = abs(errD) < TOL_D_M and abs(aruco["ang"]) < TOL_ANG and abs(aruco["asim"]) < TOL_ASIM
+        self.nAlineado = self.nAlineado + 1 if alineado else 0
+        if self.nAlineado >= N_ALINEADO:
+            self.cambiar("LLEGO", t, f"d {aruco['d']:.2f} m, ang {aruco['ang']:.1f}, asim {aruco['asim']:.3f}")
+            return 0, 0, 0
+        return vx, vy, w
+
+
+# ================= ENLACE CON LA IDEABOARD =================
+def leerMatriz(txt):
+    """MATRIZ,t_ms,0:d,5:d,...,180:d -> {angulo: distancia en cm}"""
+    m = {}
+    try:
+        for p in txt.split(",")[2:]:
+            a, d = p.split(":")
+            m[int(a)] = int(d)
+    except ValueError:
+        return None
+    return m if len(m) == 37 else None
+
+
+def leerTelemetria(txt):
+    """vx:150 vx_est:148 vy:0 vy_est:-2 w:0 w_est:1 -> (vx, vy, w) medidos con los encoders"""
+    d = {}
+    try:
+        for p in txt.split():
+            k, v = p.split(":", 1)
+            d[k] = float(v)
+        return d["vx_est"], d["vy_est"], d["w_est"]
+    except (ValueError, KeyError):
+        return None
+
+
+class Enlace:
+    def __init__(self, seco):
+        import serial
+        # 26 nov: solo ttyUSB (la IdeaBoard es CH340). La Teensy ahora va por USB a la Pi y sale como ttyACM0
+        puertos = sorted(glob.glob("/dev/ttyUSB*"))
+        if not puertos:
+            sys.exit("No aparece la IdeaBoard: revisar el cable USB (que sea de datos)")
+        self.ser = serial.Serial(puertos[0], 115200, timeout=0.05)
+        print("IdeaBoard en", puertos[0])
+        self.seco = seco
+        self.pendiente = b""
+        self.matriz = None            # matriz nueva (None si no llego otra)
+        self.vel = []                 # velocidades medidas desde el ciclo anterior
+        self.habilitada = False
+        self.avisos = []
+        self.cmd = (0, 0, 0)          # lo ultimo que se mando
+        self.tCmd = 0.0
+
+    def escribir(self, txt):
+        self.ser.write((txt + "\n").encode())
+
+    def procesar(self, txt):
+        if txt.startswith("MATRIZ,"):
+            m = leerMatriz(txt)
+            if m:
+                self.matriz = m
+        elif txt.startswith("vx:"):
+            v = leerTelemetria(txt)
+            if v:
+                self.vel.append(v)
+        elif txt.startswith("ESTADO,"):
+            habilitada = txt == "ESTADO,HABILITADO"
+            if habilitada != self.habilitada:
+                self.avisos.append(txt)
+            self.habilitada = habilitada
+        elif txt.startswith(("INTERRUMPIDO", "FALLA", "AVISO", "ERR", "ARRANQUE")):
+            self.avisos.append(txt)
+
+    def leer(self, esperarHasta=None, segundos=0.0):
+        """Procesa lo que llego. Con esperarHasta, lee hasta que llegue una linea que empiece asi."""
+        fin = time.time() + segundos
+        while True:
+            self.pendiente += self.ser.read(self.ser.in_waiting or (1 if segundos else 0))
+            while b"\n" in self.pendiente:
+                linea, self.pendiente = self.pendiente.split(b"\n", 1)
+                txt = linea.decode(errors="replace").strip()
+                if not txt:
+                    continue
+                self.procesar(txt)
+                if esperarHasta and txt.startswith(esperarHasta):
+                    return txt
+            if time.time() >= fin:
+                return None
+
+    def iniciar(self):
+        print("Esperando a la IdeaBoard...")
+        self.leer("INFO,PERCEPCION_LISTA", 3)        # al abrir el puerto se puede reiniciar
+        self.escribir("0,0,0")
+        for _ in range(3):                            # #matriz prende o apaga: se insiste hasta SI
+            self.escribir("#matriz")
+            if self.leer("INFO,MATRIZ", 1.5) == "INFO,MATRIZ,SI":
+                print("Matriz: SI")
+                break
+        else:
+            print("AVISO: la IdeaBoard no confirmo la matriz")
+        for _ in range(4):                            # telemetria de la Teensy: 0 -> 1 -> 2 -> 3 -> 0
+            self.escribir("t")
+            if self.leer("TELEMETRIA,", 1.5) == "TELEMETRIA,2":
+                print("Telemetria 2: SI (la estima usa las velocidades medidas)")
+                break
+        else:
+            print("AVISO: sin telemetria 2; la estima usa los comandos")
+        self.escribir("ESTADO?")
+        print(self.leer("ESTADO,", 1.5))
+
+    def mandar(self, vx, vy, w, t):
+        if self.seco:
+            vx = vy = w = 0
+        cmd = (int(round(float(vx))), int(round(float(vy))), int(round(float(w))))
+        if cmd != self.cmd or t - self.tCmd > 0.5:   # solo si cambia, o cada 0.5 s
+            self.escribir("%d,%d,%d" % cmd)
+            self.cmd = cmd
+            self.tCmd = t
+
+    def cerrar(self):
+        self.escribir("0,0,0")
+        time.sleep(0.1)
+        self.ser.close()
+
+
+# ================= REGISTRO =================
+class Registro:
+    def __init__(self):
+        carpeta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "registros")
+        os.makedirs(carpeta, exist_ok=True)
+        self.base = os.path.join(carpeta, time.strftime("nav_%Y%m%d_%H%M%S"))
+        self.f = open(self.base + ".csv", "w")
+        self.f.write("t,estado,punto,x,y,th,vx,vy,w,dFrente,sIzq,sDer,nConos,parD,parAng,"
+                     "arD,arAng,arAsim,ms,aviso\n")
+        self.nFotos = 0
+        print("Registro:", self.base + ".csv")
+
+    def fila(self, t, maq, cmd, conos, pareja, aruco, ms, aviso):
+        e = maq.e
+        par = f"{pareja['d']:.2f},{pareja['ang']:.1f}" if pareja else ","
+        ar = f"{aruco['d']:.2f},{aruco['ang']:.1f},{aruco['asim']:.3f}" if aruco else ",,"
+        est = f"{e.distFrente:.0f},{e.sIzq:.2f},{e.sDer:.2f}" if e else ",,"
+        self.f.write(f"{t:.2f},{maq.estado},{maq.punto + 1},{maq.estima.x:.3f},{maq.estima.y:.3f},"
+                     f"{maq.estima.th:.1f},{cmd[0]},{cmd[1]},{cmd[2]},{est},{len(conos)},{par},{ar},"
+                     f"{ms:.0f},{aviso}\n")
+
+    def foto(self, img):
+        if self.nFotos < MAX_FOTOS:
+            self.nFotos += 1
+            import cv2
+            cv2.imwrite(f"{self.base}_{self.nFotos:02d}.jpg", img)
+
+    def cerrar(self):
+        self.f.close()
+
+
+# ================= PROGRAMA PRINCIPAL =================
+def parar(signum, frame):
+    raise KeyboardInterrupt
+
+
+def main():
+    seco = "--seco" in sys.argv
+    if "--casa" in sys.argv:
+        RUTA[:] = RUTA_CASA
+        print("RUTA DE LA CASA:", RUTA)
+    import vision          # aqui y no arriba: asi la maquina se puede probar en la PC sin OpenCV
+
+    signal.signal(signal.SIGTERM, parar)                # pkill
+    if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+        signal.signal(signal.SIGHUP, parar)             # se cayo el SSH (con nohup no se usa)
+
+    enlace = Enlace(seco)
+    cam = vision.Camara()
+    maq = Maquina()
+    reg = Registro()
+    if seco:
+        print("MODO SECO: no se mueven los motores")
+    try:
+        enlace.iniciar()
+        print("Listo. Presionar el boton de la Teensy para arrancar.")
+        tAnt = time.time()
+        tTelem = 0.0
+        tPregunta = 0.0
+        tImpreso = 0.0
+        while True:
+            t = time.time()
+            enlace.leer()
+            e = None
+            if enlace.matriz is not None:
+                e = calcularEstimulos(enlace.matriz)
+                enlace.matriz = None
+
+            img = cam.foto()
+            conos = vision.buscarConos(img)
+            pareja = vision.buscarPareja(conos)
+            aruco = None
+            if RUTA[maq.punto][2] == "base" or maq.estado == "ACOPLAR":   # solo en el ultimo tramo
+                aruco = vision.buscarAruco(img)
+
+            vx, vy, w = maq.paso(t, e, pareja, aruco, enlace.habilitada)
+            cmdAnt = enlace.cmd
+            enlace.mandar(vx, vy, w, t)
+
+            # estima: velocidades medidas por la Teensy; si no llegan, lo que se mando
+            dt = t - tAnt
+            tAnt = t
+            if enlace.vel:
+                tTelem = t
+                for mvx, mvy, mw in enlace.vel:
+                    maq.estima.mover(mvx, mvy, mw, dt / len(enlace.vel))
+                enlace.vel = []
+            elif t - tTelem > 0.3:
+                maq.estima.mover(cmdAnt[0], cmdAnt[1], cmdAnt[2], dt)
+
+            if maq.estado == "ESPERA" and t - tPregunta > 1.0:   # por si se perdio un aviso de la Teensy
+                enlace.escribir("ESTADO?")
+                tPregunta = t
+
+            # registro, avisos y fotos
+            avisos = enlace.avisos + maq.avisos
+            enlace.avisos = []
+            maq.avisos = []
+            ms = (time.time() - t) * 1000
+            reg.fila(t, maq, enlace.cmd, conos, pareja, aruco, ms, " | ".join(avisos))
+            for a in avisos:
+                print(f"[{time.strftime('%H:%M:%S')}] {a}")
+            if any(a.startswith(("CONOS", "ACOPLAR", "LLEGO", "MIEDO", "cruzo")) for a in avisos):
+                reg.foto(vision.dibujar(img, conos, pareja, aruco, f"{maq.estado} P{maq.punto + 1}"))
+            if t - tImpreso > 0.5:
+                tImpreso = t
+                e = maq.e
+                print(f"{maq.estado:9s} P{maq.punto + 1}  x={maq.estima.x:5.2f} y={maq.estima.y:5.2f} "
+                      f"th={maq.estima.th:6.1f}  cmd={enlace.cmd}  "
+                      f"dF={(round(e.distFrente) if e else '-'):>4}  conos={len(conos)}  "
+                      f"par={'%.2f m %.0f' % (pareja['d'], pareja['ang']) if pareja else '-'}  "
+                      f"ar={'%.2f m' % aruco['d'] if aruco else '-'}  {ms:.0f} ms")
+
+            espera = T_CICLO - (time.time() - t)
+            if espera > 0:
+                time.sleep(espera)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        enlace.cerrar()                  # siempre 0,0,0
+        cam.cerrar()
+        reg.cerrar()
+        try:
+            print("\nDetenido. Registro en", reg.base + ".csv")
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,39 @@
+# Documentos para la reunión del equipo (26–27 nov)
+
+Son cuatro documentos cortos, uno por tema, para leerlos en este orden:
+
+| # | Archivo | De qué trata | Le interesa sobre todo a |
+|---|---|---|---|
+| 1 | `01_Locomocion_y_baterias.md` | Qué funciona del movimiento, por qué de lado no, el plan B y el plan con baterías | todos; Daniel por el control |
+| 2 | `02_Vision.md` | Cómo la cámara encuentra los conos, las parejas y el ArUco | todos; César |
+| 3 | `03_Maquina_de_estados.md` | La máquina de estados del proyecto, estado por estado, y cómo se ubica el robot en el recorrido (el «mapeo») | todos |
+| 4 | `04_Cambios_al_codigo_de_Cesar_y_Daniel.md` | Qué se cambió de sus códigos y qué se usó de sus máquinas de estados | César y Daniel |
+
+## Sobre el código
+
+- Los números de línea son de los archivos al **26 nov**. Si alguien cambia un archivo, las líneas se corren.
+- El 26 nov se subieron al repo la carpeta `Navegacion/`, `Vision/calibrar_naranja.py` y las versiones actuales de `Locomocion_Final.ino` y de `Percepcion/`, junto con estos documentos (en `docs/Para_el_equipo/`).
+- Dónde está cada cosa:
+  - `Locomocion_Final/`: Teensy (movimiento).
+  - `Percepcion/`: IdeaBoard (sensores y matriz de distancias).
+  - `Navegacion/`: Raspberry Pi (`vision.py`, `comportamientos.py`, `navegacion.py`).
+  - `Vision/calibrar_naranja.py`: herramienta para ajustar el color naranja con la cámara.
+
+## Decisiones para la reunión
+
+1. **Movimiento de lado.** Hoy el robot no arranca de lado. ¿Plan B (no usar movimiento lateral), batería nueva de 7,4 V, o las dos? Propuesta: el plan B ya y la batería si da tiempo de probarla bien (ver documento 1).
+2. **Máquina de estados.** ¿Se queda la del documento 3 (ESPERA, DEAMBULAR, MIEDO, CONOS, ACOPLAR, LLEGÓ)? ¿Hace falta un estado ESCAPE? Hoy los IR de la Teensy ya frenan el robot si algo queda a pocos centímetros.
+3. **Tipo de mapeo.** Lo que hay: una ruta de puntos sacada del croquis, la posición por estima (encoders) y correcciones con las parejas de conos (documento 3, sección «Cómo se ubica el robot»). ¿Se queda así?
+4. **Qué medir y probar en el laboratorio F3-03 (viernes o sábado).** Según el correo del profe, ahí ya están los conos, las cajas de obstáculos y el ArUco que se van a usar, y se puede ir a probar el robot antes:
+   - dónde está cada pareja de conos y la base;
+   - el ArUco de la base: tomarle fotos con la cámara del robot, medir el lado del cuadro negro y ver qué ID detecta OpenCV;
+   - el color naranja con la luz del laboratorio y del pasillo.
+   
+   Los conos no hace falta medirlos: los que tiene David son los del profe, prestados (24 cm de alto), y son los mismos de la presentación.
+5. **Quién hace qué** de aquí a la presentación y al informe y el video.
+
+## Fechas
+
+- **Presentación:** miércoles 2 dic, en el laboratorio F3-03, de 8:30 a 12:00. No hay hora fija para cada subgrupo; se presenta cuando el grupo quiera dentro de ese rato.
+- **Informe y video:** viernes 4 dic.
+- Los asistentes de los laboratorios están hasta la semana 18.
