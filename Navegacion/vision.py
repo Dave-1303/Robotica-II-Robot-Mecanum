@@ -12,21 +12,23 @@ import numpy as np
 ANCHO, ALTO = 640, 480
 
 # ---- Camara (prueba de distancias, 25 nov) ----
-F_PX = 530.0            # distancia focal en px a 640 de ancho (campo horizontal ~62 grados). Medida: 516
+F_PX = 516.0            # distancia focal en px a 640 de ancho (~62 grados). 27 nov: era 530 (teorica); 516 medida el 25 nov, y en el F3-03 con 530 la pareja salia ~4 % lejos
 X_CAM_M = 0.08          # la camara esta 8 cm adelante del centro del robot (medido 25 nov)
 
 # ---- Conos ----
 H_CONO_M = 0.24         # 9.5 pulgadas = 24 cm. 26 nov: son los conos del profe, los mismos de la presentacion
-H_MIN, H_MAX = 0, 20    # rango naranja de calibrar_naranja.py (23 nov)
-S_MIN, V_MIN = 170, 80  # 25 nov: S 120 -> 170, una caja de carton (S ~125) pasaba como cono; los conos dan S >= 195
+H_MIN, H_MAX = 0, 10    # 23 nov: 0-20 (calibrar_naranja.py). 27 nov: 20 -> 10, los bancos de madera del F3-03 (H 10-21) pasaban como cono; los conos dan H 0-3
+H_ROJO_MIN = 170        # 27 nov: con la luz del F3-03 la base del cono sale roja (H 177-179); el rojo esta en 0 y en 180
+S_MIN, V_MIN = 185, 80  # 25 nov: S 120 -> 170, una caja de carton (S ~125) pasaba como cono; los conos dan S >= 195
+                        # 27 nov: 170 -> 185, el reflejo del piso del F3-03 junto a la base (S <= ~175) se pegaba al cono
 AREA_MIN = 300          # px, para no tomar puntitos sueltos como cono
-SEP_PAREJA_M = 0.50     # los conos de una pareja estan a 50 cm (enunciado)
-TOL_SEP_M = 0.20        # se acepta una pareja si su separacion da entre 0.30 y 0.70 m
+SEP_PAREJA_M = 0.60     # 27 nov: era 0.50 (enunciado); en el F3-03 pusieron parejas a 66 cm
+TOL_SEP_M = 0.30        # se acepta una pareja si su separacion da entre 0.30 y 0.90 m (antes 0.30-0.70)
 
-# ---- ArUco (falta que el profe diga diccionario, ID y tamano) ----
-DICCIONARIO = cv2.aruco.DICT_4X4_50     # la Figura 1 del enunciado es 4x4
-ID_BASE = None                           # None = acepta cualquier ID
-TAM_ARUCO_M = 0.15                       # lado del cuadro negro (medir)
+# ---- ArUco de la base (27 nov: medido en el F3-03, hoja pegada en la pared con el texto "ID 1") ----
+DICCIONARIO = cv2.aruco.DICT_ARUCO_ORIGINAL   # 27 nov: era DICT_4X4_50; con 4x4 no lo detecta
+ID_BASE = 1                              # 27 nov: era None (cualquiera)
+TAM_ARUCO_M = 0.10                       # lado del cuadro negro, 10 x 10 cm (27 nov: era 0.15). Borde de abajo a 14.5 cm del piso
 
 kernel = np.ones((3, 3), np.uint8)   # 25 nov: con 5x5 se borraba la punta del cono a 2.5 m (5-7 px de ancho)
 detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(DICCIONARIO),
@@ -58,17 +60,31 @@ def angulo(cx):
     return math.degrees(math.atan((ANCHO / 2 - cx) / F_PX))
 
 
-def buscarConos(img):
-    """Lista de conos: cx, alto (px), d (m hacia adelante desde la camara), ang (grados)."""
+def mascaraConos(img):
+    """Blanco = color de cono. 27 nov: aparte para poder verla con navegacion.py --ver."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     mascara = cv2.inRange(hsv, (H_MIN, S_MIN, V_MIN), (H_MAX, 255, 255))
+    mascara |= cv2.inRange(hsv, (H_ROJO_MIN, S_MIN, V_MIN), (180, 255, 255))   # 27 nov: el otro extremo del rojo
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, kernel)   # quita puntitos
+    # 27 nov: un brillo vertical partia el cono en dos (F3-03, mirando hacia adentro): se rellenan huecos de hasta 6 px
+    return cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, np.ones((1, 7), np.uint8))
+
+
+def buscarConos(img, mascara=None):
+    """Lista de conos: cx, alto (px), d (m hacia adelante desde la camara), ang (grados)."""
+    if mascara is None:
+        mascara = mascaraConos(img)
     contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     conos = []
     for c in contornos:
         if cv2.contourArea(c) < AREA_MIN:
             continue
         x, y, w, h = cv2.boundingRect(c)
+        # 27 nov: en el F3-03 el reflejo del piso se pega abajo del cono. El cono es mas ancho en su base,
+        # asi que el alto se corta en la ultima fila que tenga al menos el 85 % del ancho maximo (70 % dejaba reflejo de cerca)
+        anchos = (mascara[y:y + h, x:x + w] > 0).sum(axis=1)
+        iMax = int(anchos.argmax())
+        h = iMax + 1 + int(np.nonzero(anchos[iMax:] >= 0.85 * anchos[iMax])[0][-1])
         if h < 0.8 * w:              # un cono es mas alto que ancho
             continue
         if y + h >= ALTO - 2:        # cortado abajo: el alto no sirve para la distancia

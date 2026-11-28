@@ -21,6 +21,8 @@
 #                                                 con --casa usa la ruta corta de prueba RUTA_CASA)
 # 27 nov: con --ver abre una ventana con lo que ve la camara. Correrlo desde la Terminal del escritorio
 #         (por VNC), no por SSH. En la presentacion se corre sin --ver.
+# 27 nov: con --seguir no usa la ruta (idea de David): va a la pareja mas cercana que no ha cruzado,
+#         la cruza y gira en su lugar (BUSCAR) hasta ver otra pareja o el ArUco. Ver pasoSeguir().
 # Se detiene con Ctrl+C, con el boton de la Teensy o si se cae el SSH. Siempre termina mandando 0,0,0.
 # Guarda un registro .csv y fotos de cada cambio de estado en la carpeta registros/.
 
@@ -74,12 +76,12 @@ D_COMPROMISO_M = 1.0    # vista mas cerca que esto, la cruza aunque la pierda (d
 T_PERDIDA_S = 2.0       # si no ve la pareja o el ArUco por mas tiempo, vuelve a DEAMBULAR
 CORREGIR_CON_CONOS = True
 D_CORREGIR_M = 1.5      # solo se corrige con la pareja cerca (de lejos la distancia es menos precisa)
-K_CORR = 0.3            # cuanto se acerca la estima a lo que dice la pareja en cada cuadro (0 a 1)
+K_CORR, K_CORR_TH = 0.3, 0.0   # posicion y rumbo: cuanto se acerca la estima a la pareja en cada cuadro (0 a 1). 27 nov: rumbo era 0.3; en el F3-03 el reflejo del piso tuerce ~10 grados la linea entre conos
 TOL_TH_CORR = 45        # si el rumbo de la pareja difiere mas que esto, no se usa
 
 # ---- ACOPLAR ----
 D_VER_ARUCO_M = 3.0
-D_ACOPLE_M = 0.30       # distancia final camara-ArUco (ajustar con la base real)
+D_ACOPLE_M = 0.65       # distancia final camara-ArUco. 27 nov: era 0.30; en el F3-03 mas cerca de ~0.58 m el ArUco se sale por arriba de la imagen
 K_AR_VX = 300           # mm/s por metro de error
 V_AR_MAX = 100          # mm/s
 K_AR_W = 1.0            # grados/s por grado
@@ -90,6 +92,18 @@ VY_AR_MAX = 0           # mm/s. 27 nov plan B: de lado no arranca (era 60)
 SIGNO_VY = 1            # +1 si vy positivo mueve el robot a la izquierda (CONFIRMAR con 0,50,0)
 TOL_D_M, TOL_ANG, TOL_ASIM = 0.03, 3.0, 1.0   # 27 nov plan B: sin vy no se corrige la asimetria (era 0.01)
 N_ALINEADO = 5          # ciclos seguidos alineado para darlo por acoplado
+
+# ---- SEGUIR (27 nov, python3 navegacion.py --seguir) ----
+D_SEGUIR_M = 4.5        # parejas mas lejos solo se recuerdan (hacia donde estan). En el F3-03 se vieron a 3.4-4.3 m
+TOL_MISMA_M = 1.0       # en CONOS, una pareja a menos de esto de la que va siguiendo es la misma
+R_CRUZADA_M = 0.8       # conos a menos de esto del centro de una pareja ya cruzada no cuentan
+W_BUSCAR = 30           # grados/s, girando en su lugar (MIEDO gira a ~29)
+T_VUELTA_S = 13.0       # ~una vuelta a 30 grados/s
+T_AVANZAR_S = 3.0       # en DEAMBULAR, si no ve nada en este tiempo se pone a buscar
+D_SEGUIR_DERECHO_M = 3.0   # si en una vuelta no vio nada, va hacia un punto a esto despues de la ultima pareja
+N_PAREJAS = 5           # parejas del croquis (P1, P3, P5, P6, P7). Despues de la ultima solo busca el ArUco.
+                        # Se cambia con --parejas N (desde la puerta del F3-03 son 3). Asi no se devuelve
+                        # por una pareja vieja si la estima ya se desvio mucho
 
 MAX_FOTOS = 60
 
@@ -126,7 +140,13 @@ class Estima:
 
 # ================= MAQUINA DE ESTADOS =================
 class Maquina:
-    def __init__(self):
+    def __init__(self, seguir=False):
+        self.seguir = seguir          # 27 nov: --seguir
+        self.nParejas = N_PAREJAS
+        self.cruzadas = []            # centros de las parejas ya cruzadas (solo en --seguir)
+        self.centro = None            # centro de la pareja que va siguiendo
+        self.otra = None              # donde vio otra pareja por ultima vez
+        self.sentidoBuscar = 1
         self.estado = "ESPERA"
         self.tEntrada = 0.0
         self.punto = 0                # indice en RUTA
@@ -197,7 +217,7 @@ class Maquina:
         dif = normalizar(thPareja - self.estima.th)
         if abs(dif) > TOL_TH_CORR:
             return                                               # no cuadra: mejor no usarla
-        self.estima.th = normalizar(self.estima.th + K_CORR * dif)
+        self.estima.th = normalizar(self.estima.th + K_CORR_TH * dif)
         # posicion: el centro de la pareja esta donde dice el croquis
         a = math.radians(self.estima.th)
         xPareja = px - (pareja["x"] * math.cos(a) - pareja["y"] * math.sin(a))
@@ -225,6 +245,8 @@ class Maquina:
             self.e = eNuevo
         # Teensy detenida (boton, IR o falla): quieto; al volver a habilitarla sigue donde iba
         if not habilitada:
+            if self.estado == "CONOS":
+                self.otra = self.centro         # --seguir: al volver, buscarla de ese lado
             if self.estado not in ("ESPERA", "LLEGO"):
                 self.cambiar("ESPERA", t, "Teensy detenida")
             return 0, 0, 0
@@ -238,6 +260,8 @@ class Maquina:
                 self.punto = 0
                 self.arrancado = True
             self.cambiar("DEAMBULAR", t)
+        if self.seguir:
+            return self.pasoSeguir(t, eNuevo, pareja, aruco)
 
         px, py, tipo = RUTA[self.punto]
         tEst = t - self.tEntrada
@@ -327,6 +351,126 @@ class Maquina:
             self.cambiar("LLEGO", t, f"d {aruco['d']:.2f} m, ang {aruco['ang']:.1f}, asim {aruco['asim']:.3f}")
             return 0, 0, 0
         return vx, vy, w
+
+    # ---------- 27 nov: modo --seguir (idea de David) ----------
+    # Sin las coordenadas de la ruta: va a la pareja mas cercana que no ha cruzado, la cruza y gira en
+    # su lugar (BUSCAR) hasta ver otra pareja o el ArUco. La pareja va primero: el ArUco no se busca en CONOS.
+    # La estima solo sirve para recordar donde quedaron las parejas cruzadas y no volver a cruzarlas.
+    def yaCruzada(self, xr, yr):
+        """Un cono (x, y en el marco del robot) cerca del centro de una pareja ya cruzada."""
+        gx, gy = self.estima.aGlobal(xr, yr)
+        return any(math.hypot(gx - cx, gy - cy) < R_CRUZADA_M for cx, cy in self.cruzadas)
+
+    def entrarConos(self, t, pareja):
+        self.centro = self.estima.aGlobal(pareja["x"], pareja["y"])
+        self.objetivoCruce = self.puntoDeCruce(pareja)
+        self.dPareja = pareja["d"]
+        self.tVisto = t
+        self.otra = None
+        self.cambiar("CONOS", t, f"pareja {len(self.cruzadas) + 1} a {pareja['d']:.2f} m")
+
+    def entrarBuscar(self, t, aviso):
+        # gira hacia donde vio otra pareja por ultima vez; si no vio ninguna, a la izquierda
+        self.sentidoBuscar = -1 if self.otra is not None and self.errorRumbo(*self.otra) < 0 else 1
+        self.cambiar("BUSCAR", t, aviso)
+
+    def entrarAcoplar(self, t, aruco):
+        self.nAlineado = 0
+        self.tVisto = t
+        self.cambiar("ACOPLAR", t, f"ArUco {aruco['id']} a {aruco['d']:.2f} m")
+
+    def pasoSeguir(self, t, eNuevo, pareja, aruco):
+        tEst = t - self.tEntrada
+        if aruco is not None and aruco["d"] >= D_VER_ARUCO_M and self.estado != "ACOPLAR":
+            aruco = None                                # muy lejos para empezar a acoplar
+        if len(self.cruzadas) >= self.nParejas:
+            pareja = None                               # ya cruzo todas: solo el ArUco
+        if pareja is not None:
+            g = self.estima.aGlobal(pareja["x"], pareja["y"])
+            if self.estado == "CONOS":
+                if math.hypot(g[0] - self.centro[0], g[1] - self.centro[1]) < TOL_MISMA_M:
+                    self.centro = g                     # la misma: se actualiza
+                else:
+                    self.otra = g                       # es la siguiente: se recuerda hacia donde esta
+                    pareja = None
+            elif pareja["d"] > D_SEGUIR_M:
+                self.otra = g                           # muy lejos: solo se recuerda hacia donde esta
+                pareja = None
+
+        # ---------- transiciones ----------
+        if self.estado == "DEAMBULAR":
+            if eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM and tEst >= T_MIN_ESTADO_S:
+                self.sentidoMiedo = elegirSentidoMiedo(eNuevo)
+                self.cambiar("MIEDO", t, f"frente a {eNuevo.distFrente:.0f} cm")
+            elif pareja is not None:
+                self.entrarConos(t, pareja)
+            elif aruco is not None:
+                self.entrarAcoplar(t, aruco)
+            elif tEst >= T_AVANZAR_S:
+                self.entrarBuscar(t, "no ve parejas")
+        elif self.estado == "BUSCAR":
+            if pareja is not None:
+                self.entrarConos(t, pareja)
+            elif aruco is not None:
+                self.entrarAcoplar(t, aruco)
+            elif tEst >= T_VUELTA_S:
+                # sigue en la direccion en que cruzo la ultima pareja (si no ha cruzado ninguna, derecho)
+                self.otra = None
+                if self.cruzadas:
+                    cx, cy = self.cruzadas[-1]
+                    self.otra = (cx + D_SEGUIR_DERECHO_M * self.dirCruce[0], cy + D_SEGUIR_DERECHO_M * self.dirCruce[1])
+                self.cambiar("DEAMBULAR", t, "una vuelta sin ver nada")
+        elif self.estado == "MIEDO":
+            if eNuevo is not None and tEst >= T_MIN_ESTADO_S:
+                frenteLibre = eNuevo.distFrente > D_MIEDO_SALE_CM
+                yaGiroMucho = tEst >= T_MIEDO_MAX_S and eNuevo.distFrente >= D_MIEDO_ENTRA_CM
+                if frenteLibre or yaGiroMucho:
+                    self.tSalidaMiedo = t
+                    self.cambiar("DEAMBULAR", t)
+        elif self.estado == "CONOS":
+            if pareja is not None:
+                self.tVisto = t
+                self.dPareja = pareja["d"]
+                self.objetivoCruce = self.puntoDeCruce(pareja)
+            dPuerta = max(0.0, self.distA(self.objetivoCruce) - PASAR_M)
+            if (eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM and tEst >= T_MIN_ESTADO_S
+                    and dPuerta * 100 > eNuevo.distFrente + 30):
+                self.otra = self.centro                 # despues de esquivar, volver a buscarla
+                self.sentidoMiedo = elegirSentidoMiedo(eNuevo)
+                self.cambiar("MIEDO", t, f"obstaculo a {eNuevo.distFrente:.0f} cm antes de la pareja")
+            elif t - self.tVisto > T_PERDIDA_S and self.dPareja > D_COMPROMISO_M:
+                self.otra = self.centro
+                self.cambiar("DEAMBULAR", t, "se perdio la pareja")
+            elif self.cruzo():
+                self.cruzadas.append(self.centro)
+                self.punto = len(self.cruzadas)         # para el registro: P = pareja que sigue
+                self.entrarBuscar(t, f"cruzo pareja {len(self.cruzadas)}")
+        elif self.estado == "ACOPLAR":
+            if aruco is not None:
+                self.tVisto = t
+            elif t - self.tVisto > T_PERDIDA_S:
+                self.cambiar("DEAMBULAR", t, "se perdio el ArUco")
+
+        # ---------- acciones ----------
+        if self.estado == "DEAMBULAR":
+            vx, w = deambular(self.e)
+            if self.otra is not None and t - self.tSalidaMiedo >= T_SIN_DESTINO_S:
+                err = self.errorRumbo(*self.otra)          # hacia la ultima pareja que vio
+                w += limitar(K_RUMBO * err, W_DESTINO_MAX)
+                vx *= max(0.0, math.cos(math.radians(err)))
+            return vx, 0, limitar(w, W_MAX)
+        if self.estado == "BUSCAR":
+            return 0, 0, self.sentidoBuscar * W_BUSCAR
+        if self.estado == "MIEDO":
+            vx, w = miedo(self.sentidoMiedo)
+            return vx, 0, w
+        if self.estado == "CONOS":
+            err = pareja["ang"] if pareja is not None else self.errorRumbo(*self.objetivoCruce)
+            v = V_CONOS if self.dPareja > 1.0 else V_CONOS_CERCA
+            return v * max(0.0, math.cos(math.radians(err))), 0, limitar(K_CONOS * err, W_DESTINO_MAX)
+        if self.estado == "ACOPLAR":
+            return self.acoplar(t, aruco)
+        return 0, 0, 0
 
 
 # ================= ENLACE CON LA IDEABOARD =================
@@ -498,10 +642,14 @@ def main():
 
     enlace = Enlace(seco)
     cam = vision.Camara()
-    maq = Maquina()
+    maq = Maquina(seguir="--seguir" in sys.argv)
     reg = Registro()
     if seco:
         print("MODO SECO: no se mueven los motores")
+    if "--parejas" in sys.argv:
+        maq.nParejas = int(sys.argv[sys.argv.index("--parejas") + 1])
+    if maq.seguir:
+        print(f"MODO SEGUIR: sin ruta, cruza {maq.nParejas} parejas y despues busca el ArUco")
     try:
         enlace.iniciar()
         print("Listo. Presionar el boton de la Teensy para arrancar.")
@@ -509,6 +657,7 @@ def main():
         tTelem = 0.0
         tPregunta = 0.0
         tImpreso = 0.0
+        dFAnterior = 999.0     # cm, frente de la matriz anterior
         while True:
             t = time.time()
             enlace.leer()
@@ -516,13 +665,23 @@ def main():
             if enlace.matriz is not None:
                 e = calcularEstimulos(enlace.matriz)
                 enlace.matriz = None
+                # 27 nov: el frente sale bien solo en un sentido del barrido (una matriz si y otra no),
+                # asi que para MIEDO se usa el mas cercano de las dos ultimas matrices
+                dFNuevo = e.distFrente
+                e.distFrente = min(dFNuevo, dFAnterior)
+                dFAnterior = dFNuevo
 
             img = cam.foto()
-            conos = vision.buscarConos(img)
-            pareja = vision.buscarPareja(conos)
-            aruco = None
-            if RUTA[maq.punto][2] == "base" or maq.estado == "ACOPLAR":   # solo en el ultimo tramo
-                aruco = vision.buscarAruco(img)
+            mascara = vision.mascaraConos(img)
+            conos = vision.buscarConos(img, mascara)
+            if maq.seguir:   # 27 nov: los conos de parejas ya cruzadas no cuentan
+                libres = [c for c in conos if not maq.yaCruzada(*vision.posicion(c["d"], c["ang"]))]
+                pareja = vision.buscarPareja(libres)
+                buscar = maq.estado != "CONOS"                              # la pareja va primero
+            else:
+                pareja = vision.buscarPareja(conos)
+                buscar = RUTA[maq.punto][2] == "base" or maq.estado == "ACOPLAR"   # solo en el ultimo tramo
+            aruco = vision.buscarAruco(img) if buscar else None
 
             vx, vy, w = maq.paso(t, e, pareja, aruco, enlace.habilitada)
             cmdAnt = enlace.cmd
@@ -545,6 +704,7 @@ def main():
 
             if ver:   # 27 nov: lo mismo que las fotos del registro (cuenta en los ms del ciclo)
                 cv2.imshow("camara", vision.dibujar(img, conos, pareja, aruco, f"{maq.estado} P{maq.punto + 1}"))
+                cv2.imshow("mascara", mascara)   # 27 nov: blanco = lo que el programa toma como color de cono
                 cv2.waitKey(1)
 
             # registro, avisos y fotos
@@ -555,7 +715,7 @@ def main():
             reg.fila(t, maq, enlace.cmd, conos, pareja, aruco, ms, " | ".join(avisos))
             for a in avisos:
                 print(f"[{time.strftime('%H:%M:%S')}] {a}")
-            if any(a.startswith(("CONOS", "ACOPLAR", "LLEGO", "MIEDO", "cruzo")) for a in avisos):
+            if any(a.startswith(("CONOS", "ACOPLAR", "LLEGO", "MIEDO", "cruzo", "BUSCAR")) for a in avisos):
                 reg.foto(vision.dibujar(img, conos, pareja, aruco, f"{maq.estado} P{maq.punto + 1}"))
             if t - tImpreso > 0.5:
                 tImpreso = t

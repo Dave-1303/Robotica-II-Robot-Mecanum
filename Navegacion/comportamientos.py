@@ -22,8 +22,10 @@ K_MIEDO_MM_S = 180      # ~29 grados/s
 DIF_CLARA = 0.3         # si un lado tiene esto mas de estimulo, el obstaculo esta claro de ese lado
 
 # Transiciones DEAMBULAR <-> MIEDO, con histeresis (cm), mirando solo la franja del camino
-D_MIEDO_ENTRA_CM = 40
-D_MIEDO_SALE_CM = 50
+# 27 nov: era 40 y 50. El frente se ve bien una matriz si y otra no (cada 1.4 s), y en ese rato
+# el robot avanza ~10-15 cm: con 40 entraba a MIEDO con la caja a 27-30 cm
+D_MIEDO_ENTRA_CM = 50
+D_MIEDO_SALE_CM = 60
 MEDIO_ANCHO_CM = 18     # mitad del ancho del robot (26.5 cm en los Sharp) + ~5 cm de margen
 T_MIN_ESTADO_S = 0.7    # ~una pasada minimo en cada estado
 T_MIEDO_MAX_S = 3.0     # despues de ~90 grados se conforma con 40 cm libres

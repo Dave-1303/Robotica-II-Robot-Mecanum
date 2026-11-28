@@ -4,8 +4,9 @@
 
 - Hacia adelante y girando en su sitio, el robot anda bien.
 - De lado no arranca: las cuatro ruedas se quedan quietas aunque reciban toda la potencia.
-- **Plan B:** que la navegación no use movimiento de lado. Hoy solo el estado ACOPLAR lo usa.
-- **Arreglo de fondo:** darles más voltaje a los motores con una batería de 7,4 V.
+- **Plan B (aplicado el 27 nov):** la navegación ya no usa movimiento de lado. ACOPLAR era el único estado que lo usaba.
+- **Arreglo de fondo:** darles más voltaje a los motores con una batería de 7,4 V (falta comprar el portapilas y el interruptor).
+- **Adaptadores de las ruedas:** el 27 nov se rompieron dos. Ya hay un modelo en 3D para imprimir repuestos (ver al final).
 
 ## Lo que se probó (26 nov)
 
@@ -39,6 +40,8 @@ Resultados en el piso (con la telemetría completa de la Teensy):
    La fuerza para arrancar depende del voltaje, así que los motores tienen más o menos la mitad de la fuerza que podrían dar.
 3. **El programa ya da todo lo que puede.** PWM 255 es el 100 %: el motor queda conectado todo el tiempo. Desde el software no se puede sacar más fuerza.
 
+**Prueba del empujón (27 nov):** mientras las ruedas estaban en 255 de lado, se empujó el robot con la mano. Empujándolo avanzó un poco, y al soltarlo se volvió a parar. O sea que a los motores les falta fuerza también andando, no solo para arrancar. Esto apoya que hace falta más voltaje (la batería de 7,4 V).
+
 Cosas que se revisaron y no eran la causa:
 
 - **Los tornillos de las ruedas 1 y 4.** Los adaptadores impresos que unen la llanta con el eje se aflojaron, y se les puso un tornillo para apretarlos. Se volvieron a alinear las cuatro ruedas y de lado sigue igual.
@@ -49,12 +52,16 @@ Cosas que se revisaron y no eran la causa:
 - el voltaje en VMS (entrada de los drivers). Si se cae mucho, también se está perdiendo fuerza en los cables y los contactos;
 - el voltaje en los bornes verdes de un motor. La diferencia con VMS es lo que se pierde en el driver.
 
-## Plan B: sin moverse de lado
+Esta medición todavía no se ha hecho. El primer intento (27 nov) no sirvió: se arrancó con el botón blanco de la Teensy, que es el de grabar, y no con el pulsador del robot. Ese botón deja la Teensy en «modo de grabar», el programa se para y los drivers quedan sin control (una rueda giró sola a todo). **Para arrancar el robot siempre se usa el pulsador; el botón blanco es solo para grabar.**
 
-- DEAMBULAR, MIEDO y CONOS ya mandan solo `vx` y `w`, como un robot diferencial.
-- **Solo ACOPLAR usa `vy`**, para enderezarse frente al ArUco, hasta 60 mm/s (`navegacion.py`, líneas 320–321).
-- Propuesta: quitar ese `vy` de ACOPLAR y que el robot se acerque a la base solo girando y avanzando. Lo que se pierde es la corrección lateral fina, que habría que compensar llegando más derecho desde antes. Se decide cuando se sepa cómo es la base.
-- Con eso el robot puede hacer todo el recorrido sin moverse de lado.
+## Plan B: sin moverse de lado (aplicado el 27 nov)
+
+- DEAMBULAR, MIEDO y CONOS ya mandaban solo `vx` y `w`, como un robot diferencial.
+- ACOPLAR era el único que usaba `vy`, para enderezarse frente al ArUco. Ahora `VY_AR_MAX = 0` (`navegacion.py`, línea 91; antes 60), así que se acerca a la base solo girando y avanzando.
+- También se cambió `TOL_ASIM = 1.0` (línea 93; antes 0,01). ACOPLAR solo daba por llegado al robot si quedaba exactamente de frente al ArUco, y sin moverse de lado no puede corregir eso: se iba a quedar esperando para siempre. Ahora le basta con la distancia y el ángulo.
+- Lo que se pierde es la corrección lateral fina; hay que llegar a la base lo más derecho posible.
+- Para volver al plan A (con la batería), se devuelven esos dos números (60 y 0,01).
+- Con esto el robot hizo el recorrido de prueba en la casa sin moverse de lado (documento 5).
 
 ## Plan con baterías: el arreglo de fondo
 
@@ -64,10 +71,10 @@ Cosas que se revisaron y no eran la causa:
 
 **Qué hay que comprar** (microjpm.store), unos $5:
 
-| Qué | Código | Precio |
-|---|---|---|
-| Portapilas 2×18650 con cables | AD33712 | $2,95 |
-| Interruptor con cables | AD5601 | $1,95 |
+| Qué | Código | Precio (26 nov) | Enlace |
+|---|---|---|---|
+| Portapilas 2×18650 con cables | AD33712 | $2,95 | https://www.microjpm.store/products/ad33712 |
+| Interruptor de balancín KCD1-110 (trae terminales, sin cables: hay que soldarle cables) | AD5601 | $1,95 | https://www.microjpm.store/products/ad5601 |
 
 Al poner las celdas cargadas, medir que el portapilas dé 7,4–8,4 V (o sea, que las celdas queden en serie). Si da ~4 V, están en paralelo y así no sirve.
 
@@ -98,9 +105,32 @@ Al poner las celdas cargadas, medir que el portapilas dé 7,4–8,4 V (o sea, qu
 
 **Riesgo:** es un cambio de hardware a pocos días de la presentación. Por eso el plan B va primero.
 
+## Adaptadores de las ruedas (27 nov)
+
+El adaptador es la pieza impresa que une el eje del motor con la rueda. El 27 nov se rompieron dos; se cambiaron por uno hecho a mano con un plástico negro, de una sola pieza, y el robot volvió a andar igual (adelante, atrás y girando).
+
+**Por qué se aflojaban:** el eje del motor tiene una **cara plana (forma de D)**, pero los adaptadores impresos tienen el agujero redondo y un poco más chico, para que entre a presión. Toda la fuerza la aguantaba el apriete, y con el uso se fue soltando.
+
+**Repuestos en 3D** (`Proyecto/Piezas_3D/adaptador_rueda/`), medidos con pie de rey del original:
+
+| Medida | Valor |
+|---|---|
+| Largo | 17,3 mm |
+| Diámetro de afuera | 11,8 mm (lado del motor) a 11,95 mm (lado de la rueda) |
+| Agujero del motor | 7,1 mm de profundidad |
+| Agujero de la rueda | Ø 9,0 mm, 6,88 mm de profundidad; ahí entra a presión el eje de la rueda (Ø 8,99 mm) |
+
+Hay dos versiones del agujero del motor:
+
+- `adaptador_rueda_D.stl`: en D, Ø 4,10 mm y la cara plana a 3,55 mm del lado redondo (el eje mide 4 y 3,45; se dejó 0,1 mm de holgura). La cara plana es la que transmite la fuerza.
+- `adaptador_rueda_redondo.stl`: redondo de Ø 4,00 mm, a presión, como el original.
+
+No llevan agujero para tornillo; si hace falta, se hace a mano (broca de 2,5 mm para M3), del lado de la cara plana y a unos 3,5 mm de la punta del motor. Para imprimir: de pie con el agujero chico sobre la cama, 100 % de relleno (o 4 perímetros), PETG o PLA, sin soportes. Cada una pesa unos 2 g; las dos juntas tardan unos 20–30 min.
+
 ## Pendientes de locomoción
 
 - [ ] Medir VMS con el programa de prueba (2 s en 255).
 - [ ] Comprar el portapilas y el interruptor.
+- [ ] Imprimir los adaptadores (las dos versiones) y probar cuál entra mejor.
 - [ ] Revisar el conector del encoder de la rueda 1 (dio algunas lecturas raras).
-- [ ] Decidir el plan B en `navegacion.py` (ACOPLAR sin `vy`).
+- [x] Plan B en `navegacion.py` (ACOPLAR sin `vy`), 27 nov.

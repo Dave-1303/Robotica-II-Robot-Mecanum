@@ -1,6 +1,6 @@
 # Documentos para la reunión del equipo (26–27 nov)
 
-Son cuatro documentos cortos, uno por tema, para leerlos en este orden:
+Son cinco documentos cortos, uno por tema, para leerlos en este orden. Los cuatro primeros se escribieron el 26 nov y se actualizaron el 27; el quinto cuenta las pruebas del 27 nov.
 
 | # | Archivo | De qué trata | Le interesa sobre todo a |
 |---|---|---|---|
@@ -8,11 +8,13 @@ Son cuatro documentos cortos, uno por tema, para leerlos en este orden:
 | 2 | `02_Vision.md` | Cómo la cámara encuentra los conos, las parejas y el ArUco | todos; César |
 | 3 | `03_Maquina_de_estados.md` | La máquina de estados del proyecto, estado por estado, y cómo se ubica el robot en el recorrido (el «mapeo») | todos |
 | 4 | `04_Cambios_al_codigo_de_Cesar_y_Daniel.md` | Qué se cambió de sus códigos y qué se usó de sus máquinas de estados | César y Daniel |
+| 5 | `05_Pruebas_del_27nov.md` | Las primeras pruebas de la navegación en el robot: recorrido, obstáculos, lo que falló y cómo se arregló | todos |
 
 ## Sobre el código
 
-- Los números de línea son de los archivos al **26 nov**. Si alguien cambia un archivo, las líneas se corren.
+- Los números de línea son de los archivos al **27 nov** (en la tarde). Si alguien cambia un archivo, las líneas se corren.
 - El 26 nov se subieron al repo la carpeta `Navegacion/`, `Vision/calibrar_naranja.py` y las versiones actuales de `Locomocion_Final.ino` y de `Percepcion/`, junto con estos documentos (en `docs/Para_el_equipo/`).
+- El 27 nov se subieron el plan B, la opción `--ver` y la regla de los conos cortados (commit `79fa022`). **El cambio de MIEDO del 27 nov en la tarde (50/60 cm y el frente de dos matrices) y estos documentos actualizados todavía no están en el repo.**
 - Dónde está cada cosa:
   - `Locomocion_Final/`: Teensy (movimiento).
   - `Percepcion/`: IdeaBoard (sensores y matriz de distancias).
@@ -21,7 +23,7 @@ Son cuatro documentos cortos, uno por tema, para leerlos en este orden:
 
 ## Decisiones para la reunión
 
-1. **Movimiento de lado.** Hoy el robot no arranca de lado. ¿Plan B (no usar movimiento lateral), batería nueva de 7,4 V, o las dos? Propuesta: el plan B ya y la batería si da tiempo de probarla bien (ver documento 1).
+1. **Movimiento de lado.** Hoy el robot no arranca de lado. ¿Plan B (no usar movimiento lateral), batería nueva de 7,4 V, o las dos? Propuesta: el plan B ya y la batería si da tiempo de probarla bien (ver documento 1). **27 nov:** el plan B ya está hecho y probado en la casa; la batería falta comprarla.
 2. **Máquina de estados.** ¿Se queda la del documento 3 (ESPERA, DEAMBULAR, MIEDO, CONOS, ACOPLAR, LLEGÓ)? ¿Hace falta un estado ESCAPE? Hoy los IR de la Teensy ya frenan el robot si algo queda a pocos centímetros.
 3. **Tipo de mapeo.** Lo que hay: una ruta de puntos sacada del croquis, la posición por estima (encoders) y correcciones con las parejas de conos (documento 3, sección «Cómo se ubica el robot»). ¿Se queda así?
 4. **Qué medir y probar en el laboratorio F3-03 (viernes o sábado).** Según el correo del profe, ahí ya están los conos, las cajas de obstáculos y el ArUco que se van a usar, y se puede ir a probar el robot antes:

@@ -7,74 +7,80 @@ No se usa IA para los conos. El profe (clase del 27 oct) habló del costo de los
 ## La cámara
 
 - Cámara de **8 MP (IMX219)** con filtro infrarrojo, así que el naranja se ve bien. La de 5 MP (sin filtro) queda de repuesto.
-- Va **de cabeza** en el chasis. Se voltea en la misma cámara, sin gastar CPU: `Transform(hflip=1, vflip=1)` (línea 44).
-- Usa todo el sensor (1640×1232) y lo achica a **640×480** (líneas 41–43). El campo horizontal es de unos 62°.
-- La clase `Camara` (líneas 36–53) prende la cámara; `foto()` devuelve una imagen lista para OpenCV.
+- Va **de cabeza** en el chasis. Se voltea en la misma cámara, sin gastar CPU: `Transform(hflip=1, vflip=1)` (línea 46).
+- Usa todo el sensor (1640×1232) y lo achica a **640×480** (líneas 43–45). El campo horizontal es de unos 62°.
+- La clase `Camara` (líneas 38–55) prende la cámara; `foto()` devuelve una imagen lista para OpenCV.
 - Constantes medidas el 25 nov:
-  - `F_PX = 530`: distancia focal en píxeles (línea 15);
+  - `F_PX = 516`: distancia focal en píxeles (línea 15). Hasta el 27 nov era 530, el valor teórico; 516 es lo que se midió el 25 nov, y en el F3-03, con la pareja a ~1,5 m medidos con cinta, 530 daba 1,56 m y 516 da 1,52 m;
   - `X_CAM_M = 0.08`: la cámara está 8 cm adelante del centro del robot (línea 16).
 
-## Conos: `buscarConos()` (líneas 61–80)
+## Conos: `mascaraConos()` y `buscarConos()` (líneas 63–98)
 
-Paso a paso:
+Paso a paso. Los pasos 1 a 3 están en `mascaraConos()` (líneas 63–70), que se separó el 27 nov para poder ver la máscara con `--ver`:
 
-1. **Pasa la imagen a HSV** (línea 63). HSV separa el color (H), qué tan vivo es (S) y el brillo (V). Así el naranja se reconoce aunque cambie un poco la luz.
-2. **Máscara del naranja** (línea 64): queda en blanco lo que tiene H entre 0 y 20, S ≥ 170 y V ≥ 80 (líneas 20–21).
+1. **Pasa la imagen a HSV** (línea 65). HSV separa el color (H), qué tan vivo es (S) y el brillo (V). Así el naranja se reconoce aunque cambie un poco la luz.
+2. **Máscara del naranja** (líneas 66–67): queda en blanco lo que tiene H entre 0 y 10 **o entre 170 y 180**, con S ≥ 185 y V ≥ 80 (líneas 20–23).
+   - **27 nov: H 0–20 → 0–10.** Los bancos de madera del F3-03 (H 10–21, S 116–200) pasaban como conos: dos patas salían como «conos» a ~2,6 m. En todas las capturas del 27 nov, de la casa y del TEC, los conos dan H entre −5 y +3 (o sea 175–180 y 0–3): con esta cámara se ven rojos, no naranjas. Con 0–10 los bancos desaparecen y las parejas cambian 0–3 cm.
    - S empezó en 120, pero una caja de cartón café (S ≈ 125) pasaba como cono. Los conos dan S ≥ 195, así que se subió a 170.
-3. **Quita puntitos sueltos** con una «apertura» de 3×3 píxeles (línea 65; el tamaño está en la línea 31). Con 5×5 se borraba la punta del cono a 2,5 m.
-4. **Busca las manchas** (contornos, línea 66) y descarta (líneas 69–75):
-   - las de menos de 300 píxeles de área (`AREA_MIN`, línea 22);
-   - las que no son más altas que anchas (un cono cumple alto ≥ 0,8 × ancho);
-   - las que tocan el borde de abajo de la imagen, porque cortadas no sirven para medir la distancia.
-5. De cada cono guarda el centro `cx`, el alto en píxeles, la caja, la distancia `d` y el ángulo `ang` (líneas 76–79).
+   - **27 nov, en el F3-03:** se subió a 185. Con 170, pedacitos del reflejo del piso pegados a la base (S hasta ~175) hacían ver un cono 11 píxeles más alto que el otro (1,18 m contra 1,31 m, estando a la misma distancia). El cuerpo del cono da S 226–255 en el laboratorio y ≥ 195 en la casa.
+   - **El rango 170–180 se agregó el 27 nov, en el F3-03.** Con esa luz (contraluz de la puerta de vidrio y piso brillante) los conos se ven rojos: el cuerpo da H 0–2 y la base, más oscura, H 177–179. En OpenCV el rojo está en los dos extremos de la escala (cerca de 0 y cerca de 180). Con solo 0–20, la base entraba y salía de la máscara de un cuadro a otro: la distancia saltaba entre 1,72 y 2,05 m y la pareja se perdía en 1 de cada 4 cuadros. El reflejo del piso no entra (S 105–168).
+3. **Quita puntitos sueltos** con una «apertura» de 3×3 píxeles (línea 68; el tamaño está en la línea 33). Con 5×5 se borraba la punta del cono a 2,5 m. **Después rellena rayas verticales** de hasta 6 píxeles con un «cierre» horizontal de 7 píxeles (líneas 69–70, agregado el 27 nov): mirando hacia adentro del aula, la luz hacía un brillo vertical sobre cada cono que lo partía en dos en la máscara, y un cono salía como dos. Con el cierre vuelve a salir uno, y en las demás capturas no cambió nada (con 9 píxeles ya cambiaba una).
+4. **Busca las manchas** (contornos, línea 77). **Antes de los filtros, corta cada mancha en la base del cono** (líneas 83–87, agregado el 27 nov): busca la fila más ancha y deja el alto hasta la última fila que tenga al menos el 85 % de ese ancho (primero se probó con 70 %, pero con el robot a ~1,2 m el reflejo pegado a la base llega a ~65 % del ancho del cono y quedaba un pedazo). En el F3-03 el piso brilla y el reflejo justo debajo de un cono sale tan rojo y tan vivo como el cono (S 171–183), así que por color no se puede quitar; pero el cono es más ancho en su base y el reflejo es más angosto. Con 7 capturas (5 del laboratorio y 2 de la casa), los dos conos de una pareja quedan a 7 cm o menos uno del otro (antes, hasta 26 cm), la línea entre ellos queda a 2–9° de lo esperado (antes ~10–20°) y en la casa, sin reflejo, casi no cambia nada.
 
-### Distancia (línea 78)
+   Después descarta (líneas 80–93):
+   - las de menos de 300 píxeles de área (`AREA_MIN`, línea 24);
+   - las que no son más altas que anchas (un cono cumple alto ≥ 0,8 × ancho);
+   - las que tocan el borde de abajo de la imagen, porque cortadas no sirven para medir la distancia;
+   - **las que tocan el borde izquierdo o derecho** (líneas 92–93, agregado el 27 nov). Con la pareja a unos 0,5 m, cada cono queda a ~265 píxeles del centro y mide ~120 de ancho, así que se sale por el lado. Un cono cortado pierde la punta: se ve más bajito, parece más lejos y su centro se corre. En la primera corrida en la casa eso hizo que la distancia a la pareja **subiera** mientras el robot se acercaba, y la estima se corrió 8 cm hacia atrás y 12° de rumbo. Con esta regla los conos se dejan de usar a ~0,7 m del centro del robot y el robot cruza la pareja por estima (documento 3).
+5. De cada cono guarda el centro `cx`, el alto en píxeles, la caja, la distancia `d` y el ángulo `ang` (líneas 94–97).
+
+### Distancia (línea 96)
 
 Se usa el modelo de cámara estenopeica: un objeto de alto real H, a una distancia d, se ve con un alto h en píxeles:
 
 > d = f · H / h
 
-- f = `F_PX` = 530 px;
+- f = `F_PX` = 516 px (antes 530);
 - H = `H_CONO_M` = 0,24 m, el alto de los conos (9,5 pulgadas). Son los conos del profe, prestados: los mismos de la presentación.
 
-Ejemplo: a 1,5 m, un cono de 24 cm se ve de 530 · 0,24 / 1,5 ≈ 85 px. Medido: 80 px.
+Ejemplo: a 1,5 m, un cono de 24 cm se ve de 516 · 0,24 / 1,5 ≈ 83 px. Medido: 80 px. (La tabla de abajo es del 25 nov y usa 530.)
 
 Es la distancia **hacia adelante**, no en línea recta. En la prueba, un cono a 1,5 m y 50 cm hacia el lado midió el mismo alto que uno de frente.
 
-### Ángulo: `angulo()` (líneas 56–58)
+### Ángulo: `angulo()` (líneas 58–60)
 
 > ang = atan((320 − cx) / f)
 
 320 es el centro de la imagen. El ángulo es positivo a la izquierda y negativo a la derecha, igual que `w` en la Teensy.
 
-### Posición respecto al robot: `posicion()` (líneas 83–87)
+### Posición respecto al robot: `posicion()` (líneas 101–105)
 
 > x = 0,08 + d   (hacia adelante, desde el centro del robot)
 > y = d · tan(ang)   (hacia la izquierda)
 
-## Parejas: `buscarPareja()` (líneas 90–104)
+## Parejas: `buscarPareja()` (líneas 108–122)
 
-1. Prueba todas las combinaciones de dos conos (líneas 93–94).
-2. Acepta las que están separadas 50 cm ± 20 cm (líneas 97–98; constantes en las líneas 23–24). Según el enunciado, las parejas son de 50 cm.
-3. Se queda con la pareja más cercana (línea 101).
-4. Devuelve (líneas 102–103):
+1. Prueba todas las combinaciones de dos conos (líneas 111–112).
+2. Acepta las que están separadas entre 30 y 90 cm (60 ± 30 cm; líneas 115–116; constantes en las líneas 25–26). El enunciado dice 50 cm, pero el 27 nov, en el F3-03, unos compañeros pusieron parejas a 66 cm y no se sabe cómo las va a poner el profe. Con el rango de antes (30–70 cm) esa pareja pasaba raspando: con la luz del laboratorio la cámara la medía en 0,69–0,74 m.
+3. Se queda con la pareja más cercana (línea 119).
+4. Devuelve (líneas 120–121):
    - el centro de la pareja (`x`, `y`), su distancia `d` y su ángulo `ang`;
    - `linea`: el ángulo de la línea entre los dos conos. La máquina de estados lo usa para corregir hacia dónde mira el robot (documento 3).
 
-## ArUco de la base: `buscarAruco()` (líneas 107–126)
+## ArUco de la base: `buscarAruco()` (líneas 125–144)
 
-- **Diccionario 4×4** (`DICT_4X4_50`, línea 27), porque la Figura 1 del enunciado es 4×4.
-- `ID_BASE = None` acepta cualquier ID (línea 28). `TAM_ARUCO_M = 0.15` es el lado del cuadro negro (línea 29). Las dos cosas hay que confirmarlas con el ArUco que está en el F3-03.
-- Lo detecta OpenCV en blanco y negro, con `detectMarkers` (líneas 109–110).
-- **Distancia** (línea 121): igual que con los conos, usando el alto promedio de los bordes izquierdo y derecho del ArUco.
-- **Ángulo** (línea 122): el del centro del ArUco en la imagen.
-- **Asimetría** (línea 125):
+- **Diccionario `DICT_ARUCO_ORIGINAL`** (línea 29). Al principio se puso 4×4 (`DICT_4X4_50`) por la Figura 1 del enunciado, pero el ArUco del F3-03 (una hoja pegada en la pared con el texto «ID 1») no sale con 4×4, 5×5, 6×6, 7×7 ni AprilTag: con OpenCV solo se detecta como `DICT_ARUCO_ORIGINAL`, ID 1 (27 nov, foto del celular).
+- `ID_BASE = 1` (línea 30): solo acepta ese ArUco. `TAM_ARUCO_M = 0.10` (línea 31): el cuadro negro mide 10 × 10 cm (la hoja mide 21,5 × 15). El borde de abajo del cuadro está a 14,5 cm del piso, así que el de arriba queda a 24,5 cm; por eso el robot se detiene más lejos (documento 3, ACOPLAR). Probado con la cámara del robot (27 nov): a ~1,5 m lo detecta en 40 de 40 fotos (1,54–1,56 m, 1,5°); en fotos a 0,8, 0,7 y 0,6 m da 0,79, 0,69 y 0,58 m; a 0,5 m ya no, porque el cuadro sale cortado por arriba.
+- Lo detecta OpenCV en blanco y negro, con `detectMarkers` (líneas 127–128).
+- **Distancia** (línea 139): igual que con los conos, usando el alto promedio de los bordes izquierdo y derecho del ArUco.
+- **Ángulo** (línea 140): el del centro del ArUco en la imagen.
+- **Asimetría** (línea 143):
 
   > asim = (hIzq − hDer) / (hIzq + hDer)
 
   Si el robot está a la izquierda del eje del ArUco, el borde izquierdo queda más cerca y se ve más alto, así que asim > 0. Con asim = 0 el robot está de frente.
 
-## Fotos del recorrido: `dibujar()` (líneas 129–143)
+## Fotos del recorrido: `dibujar()` (líneas 147–161)
 
 Hace una copia de la imagen con las cajas de los conos, la línea al centro de la pareja y el borde del ArUco. `navegacion.py` guarda una foto en cada cambio de estado; sirven para revisar después qué vio el robot.
 
@@ -91,10 +97,18 @@ Distancias con un cono de 24 cm:
 - Pareja a 2,5 m: la encontró en 10 de 10 fotos; marcó los conos a 2,60–2,71 m (de 4 a 8 % de más).
 - Desde 2,5 m la punta del cono a veces se separa en la máscara y la distancia falla. Por eso la navegación solo usa parejas a menos de 2,5 m. A 3,5–4 m deja de ver los conos.
 
+**Pruebas en el pasillo de la casa (27 nov), con el robot andando:**
+
+- La pareja a ~1,5 m sale estable: 1,51–1,66 m según dónde se ponga el robot, con un ángulo de −3° a 0°.
+- Antes de la regla de los conos cortados, la pareja se seguía «viendo» hasta 0,50 m y daba distancias falsas. Con la regla, la pareja se ve parejo hasta 0,70 m (la distancia baja igual que lo que avanza el robot) y después desaparece limpia.
+- Una caja delante de la pareja puede tapar un cono. Entonces la cámara ve uno solo y no hay pareja; el robot sigue por estima hasta que la vuelve a ver o pasa el punto.
+
+**Ver lo que ve la cámara:** `navegacion.py --ver` abre una ventana con la misma imagen de las fotos del registro (recuadro verde y distancia de cada cono, línea azul en el centro de la pareja, contorno rojo del ArUco y el estado). Desde el 27 nov abre también una segunda ventana, «mascara», en blanco y negro: blanco es lo que el programa toma como color de cono. Sirve para ver si el cono sale entero, si se cuela el reflejo del piso o si algo más del lugar pasa como cono. Se corre desde la Terminal del escritorio por VNC; en la presentación se corre sin `--ver` (documento 3).
+
 ## Lo que falta
 
 - [ ] Revisar el naranja con la luz del laboratorio y del pasillo usando `Vision/calibrar_naranja.py` (con la barra de S en 170).
-- [ ] ArUco: **todavía no se ha probado con la cámara.** El que se va a usar está en el F3-03 (correo del profe):
+- [ ] ArUco: diccionario, ID y tamaño ya medidos (27 nov). **Falta probarlo con la cámara del robot.** Lo que quedaba de la lista original:
   - tomarle fotos con la cámara del robot, a varias distancias y con la luz del laboratorio (el profe dijo que depende un poco de la luz);
   - medir el lado del cuadro negro (`TAM_ARUCO_M`) y ver qué ID detecta (`ID_BASE`);
   - si con 4×4 no lo detecta, probar otros diccionarios sobre las mismas fotos.
