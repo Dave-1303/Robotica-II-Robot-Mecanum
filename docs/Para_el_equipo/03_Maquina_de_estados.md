@@ -2,7 +2,7 @@
 
 Archivos (carpeta `Navegacion/`, corren en la Raspberry Pi 4):
 
-- **`navegacion.py`** (753 líneas): la máquina de estados, la posición por estima, la comunicación con la IdeaBoard y el registro.
+- **`navegacion.py`**: la máquina de estados, la posición por estima, la comunicación con la IdeaBoard y el registro.
 - **`comportamientos.py`** (89 líneas): DEAMBULAR y MIEDO de la Tarea 8, pasados a Python con los mismos números.
 - **`vision.py`**: conos, parejas y ArUco (documento 2).
 
@@ -21,7 +21,9 @@ Teensy ──► velocidades medidas con los encoders (cada 50 ms) ──► Ide
 - **Teensy:** mueve las ruedas y manda las velocidades medidas (telemetría 2). Su botón sirve para arrancar y parar.
 - **Comandos:** `vx` y `vy` en mm/s, `w` en grados/s (positivo = gira a la izquierda).
 
-## El ciclo principal: `main()` (líneas 633–749)
+Las referencias históricas a números de línea corresponden a la versión del 27 de noviembre. Los nombres de funciones permiten localizar el código actual.
+
+## El ciclo principal de `main()`
 
 Diez veces por segundo (`T_CICLO = 0.1`, línea 45):
 
@@ -41,74 +43,43 @@ Hay dos modos:
 - **`--seguir`, el de la presentación.** No usa la ruta: va a la pareja más cercana que no ha cruzado, la cruza y busca la siguiente girando en su lugar (estado BUSCAR), hasta que ve el ArUco. Lo propuso David y se acordó en la reunión del 27 nov.
 - **Ruta, de respaldo** (sin `--seguir`). Sigue los puntos del croquis por estima y solo acepta la pareja que está donde dice la ruta.
 
-Los dos usan los mismos MIEDO y ACOPLAR, la misma seguridad y el mismo ciclo principal. Cambian DEAMBULAR y CONOS, y BUSCAR solo existe en `--seguir`.
-
-### Modo `--seguir` (el de la presentación)
+### Estados de avance y búsqueda
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ESPERA
-    ESPERA --> DEAMBULAR: boton (HABILITADO) y primera matriz
-    DEAMBULAR --> CONOS: ve una pareja no cruzada a menos de 4,5 m
-    BUSCAR --> CONOS: ve una pareja no cruzada a menos de 4,5 m
-    CONOS --> BUSCAR: la cruzo
-    CONOS --> DEAMBULAR: la perdio mas de 2 s (a mas de 1 m)
-    CONOS --> MIEDO: obstaculo antes de la pareja
-    DEAMBULAR --> MIEDO: frente a menos de 50 cm
-    MIEDO --> DEAMBULAR: frente a mas de 60 cm, o 3 s girando con al menos 50 cm
-    DEAMBULAR --> BUSCAR: 3 s sin ver parejas
-    BUSCAR --> DEAMBULAR: una vuelta (13 s) sin ver nada
-    DEAMBULAR --> ACOPLAR: no ve parejas y ve el ArUco a menos de 3 m
-    BUSCAR --> ACOPLAR: no ve parejas y ve el ArUco a menos de 3 m
-    ACOPLAR --> DEAMBULAR: pierde el ArUco mas de 2 s
-    ACOPLAR --> LLEGO: alineado 5 ciclos seguidos
+    ESPERA --> AVANZAR_RUTA: ruta habilitada y matriz disponible
+    AVANZAR_RUTA --> BUSCAR: puerta sin confirmar o falta de progreso
+    BUSCAR --> AVANZAR_RUTA: reintentar punto u omitir puerta en su zona
+    AVANZAR_RUTA --> CONOS: puerta esperada visible
+    CONOS --> AVANZAR_RUTA: cruce o pérdida en modo ruta
+    ESPERA --> EXPLORAR: inicio de seguir con matriz y habilitación
+    EXPLORAR --> IR_HACIA_PAREJA: posición recordada
+    CONOS --> IR_HACIA_PAREJA: perdió la pareja en modo seguir
+    IR_HACIA_PAREJA --> CONOS: confirmó la pareja
+    IR_HACIA_PAREJA --> BUSCAR: llegó sin confirmación o dejó de acercarse
+    EXPLORAR --> CONOS: pareja visible dentro del alcance
+    EXPLORAR --> BUSCAR: tres segundos sin referencia
+    BUSCAR --> CONOS: confirmó la pareja durante el giro
+    CONOS --> BUSCAR: cruzó la pareja en modo seguir
+    BUSCAR --> EXPLORAR: terminó el giro en modo seguir
 ```
 
-Igual que en el otro modo, **desde cualquier estado**, si la Teensy se detiene (botón, IR o falla), pasa a ESPERA y manda 0,0,0. Si estaba en CONOS, recuerda dónde estaba la pareja para buscarla de ese lado al volver (líneas 253–258).
+| Estado | Objetivo | Cuándo cambia |
+|---|---|---|
+| `AVANZAR_RUTA` | Llegar al punto actual del croquis. | Si ve la pareja esperada, entra en `CONOS`. En el tramo de la base, un ArUco dentro del alcance activa `ACOPLAR`. |
+| `EXPLORAR` | Avanzar en modo `--seguir`. Después de un cruce toma como referencia la dirección de salida. | Una pareja cercana activa `CONOS`. Una posición de pareja recordada activa `IR_HACIA_PAREJA`. Sin referencia durante 3 s, entra en `BUSCAR`. |
+| `IR_HACIA_PAREJA` | Acercarse a la última posición estimada de una puerta. | Para entrar en `CONOS`, la pareja debe estar a 4,5 m o menos del robot y su centro a menos de 1 m del recordado. Si llega a menos de 20 cm de la posición sin confirmarla, entra en `BUSCAR`. |
+| `BUSCAR` | Girar a 30 °/s para recuperar una referencia visual. | La cámara sigue activa durante el giro. Tras 13 s (aproximadamente una vuelta), `--seguir` vuelve a `EXPLORAR`. En ruta se reintenta el mismo punto, salvo la puerta omitida descrita abajo. |
 
-| Estado | Qué hace | Entra cuando | Sale cuando | Líneas |
-|---|---|---|---|---|
-| **ESPERA** | Quieto | Al empezar, o si la Teensy se detiene | La Teensy dice `ESTADO,HABILITADO` y ya llegó una matriz | 253–268 |
-| **DEAMBULAR** | Braitenberg 3b (Tarea 8). Si antes vio otra pareja, gira hacia donde la vio | Viene de ESPERA, MIEDO, CONOS (si perdió la pareja), BUSCAR o ACOPLAR | Ve una pareja → CONOS; obstáculo → MIEDO; ve el ArUco → ACOPLAR; 3 s sin ver nada → BUSCAR | 407–416 y 461–467 |
-| **BUSCAR** | Gira en su lugar a 30 °/s hacia donde vio otra pareja por última vez; si no vio ninguna, a la izquierda | Cruzó una pareja, o pasó 3 s en DEAMBULAR sin ver nada | Ve una pareja → CONOS; ve el ArUco → ACOPLAR; una vuelta sin ver nada → DEAMBULAR, hacia donde iba al cruzar la última pareja | 378–381, 417–428 y 468–469 |
-| **MIEDO** | Igual que en el modo ruta | Algo en el camino a menos de 50 cm | Libre a más de 60 cm, o 3 s girando con al menos 50 cm | 429–435 y 470–472 |
-| **CONOS** | Va al centro de la pareja y la cruza. No corrige la estima. Si ve otra pareja, la recuerda para después | Ve una pareja no cruzada a menos de 4,5 m y todavía no ha cruzado `N_PAREJAS` | La cruzó → BUSCAR; la perdió más de 2 s a más de 1 m → DEAMBULAR; obstáculo antes de la pareja → MIEDO | 370–376, 436–453 y 473–476 |
-| **ACOPLAR** | Igual que en el modo ruta | No ve ninguna pareja y ve el ArUco a menos de 3 m. Después de la última pareja ya no busca parejas | 5 ciclos seguidos alineado → LLEGÓ; si lo pierde más de 2 s → DEAMBULAR | 454–459 y 477–478 (`acoplar`, 345–359) |
-| **LLEGÓ** | Quieto | Se acopló. En este modo no hay llegada por estima | — | 259–260 |
+En ruta, llegar a menos de 20 cm de una puerta sin verla inicia una búsqueda. Si tras el giro el robot sigue en esa zona sin confirmarla, registra **puerta omitida** y avanza al siguiente punto. Una puerta cruzada visualmente se registra como **cruce**. Los puntos ordinarios y la base conservan la llegada por estima.
 
-Cómo hace cada cosa, y qué evita que se devuelva por una pareja ya cruzada, está en «Modo `--seguir`, en detalle», más abajo.
+Los dos estados dirigidos a una posición comprueban el progreso hacia su objetivo. Si la distancia estimada no disminuye al menos 10 cm en 8 s, entran en `BUSCAR`. En ruta, una búsqueda lejos de la puerta conserva el punto para reintentarlo. El cálculo usa la estima del robot, que puede integrar el comando enviado si falta la telemetría de ruedas.
 
-### Modo ruta (respaldo)
+En los estados de avance, un obstáculo frontal activa `MIEDO`. Al despejarse el frente, el robot retoma el punto de ruta, la posición recordada o la exploración, según el objetivo pendiente. El paro de la Teensy tiene prioridad y lleva cualquier estado de movimiento a `ESPERA`.
 
-```mermaid
-stateDiagram-v2
-    [*] --> ESPERA
-    ESPERA --> DEAMBULAR: boton (HABILITADO) y primera matriz
-    DEAMBULAR --> MIEDO: frente a menos de 50 cm
-    MIEDO --> DEAMBULAR: frente a mas de 60 cm, o 3 s girando con al menos 50 cm
-    DEAMBULAR --> CONOS: ve la pareja esperada a menos de 2,5 m
-    CONOS --> DEAMBULAR: la cruzo (siguiente punto) o la perdio
-    CONOS --> MIEDO: obstaculo antes de la pareja
-    DEAMBULAR --> ACOPLAR: ultimo tramo y ve el ArUco a menos de 3 m
-    ACOPLAR --> DEAMBULAR: pierde el ArUco mas de 2 s
-    ACOPLAR --> LLEGO: alineado 5 ciclos seguidos
-    DEAMBULAR --> LLEGO: llega a la base por estima sin ver el ArUco
-```
+En `--seguir`, los estados de avance y búsqueda pueden entrar en `ACOPLAR` si no hay pareja candidata y la base está a menos de 3 m. Tras cruzar la última puerta configurada se busca el ArUco. Cinco ciclos alineados completan `LLEGO`.
 
-Además, **desde cualquier estado**, si la Teensy se detiene (botón, IR o falla), la máquina pasa a ESPERA y manda 0,0,0. Al volver a habilitarla, sigue con el mismo punto de la ruta (líneas 253–258).
-
-| Estado | Qué hace | Entra cuando | Sale cuando | Líneas |
-|---|---|---|---|---|
-| **ESPERA** | Quieto. La primera vez, la estima arranca en el Inicio (0, 0, 0°). | Al empezar, o si la Teensy se detiene | La Teensy dice `ESTADO,HABILITADO` y ya llegó una matriz | 253–268 |
-| **DEAMBULAR** | Avanza con Braitenberg 3b (se aleja suave de los obstáculos) **y** gira hacia el siguiente punto de la ruta | Viene de ESPERA, MIEDO, CONOS o ACOPLAR | Ver la tabla de transiciones | 276–291 y 326–332 |
-| **MIEDO** | Gira en su sitio a ~29 °/s, en un sentido que decide al entrar | Algo en el camino a menos de 50 cm (antes 40) | Camino libre a más de 60 cm, o 3 s girando con al menos 50 cm | 292–298 y 333–335 |
-| **CONOS** | Va al centro de la pareja con la cámara y la cruza; de cerca corrige la estima | Ve la pareja que toca, a menos de 2,5 m y cerca de donde dice la ruta | La cruzó, o la perdió más de 2 s estando a más de 1 m | 299–317 y 336–340 |
-| **ACOPLAR** | Se centra con el ArUco y se acerca hasta 0,65 m (desde el 27 nov sin moverse de lado) | Último tramo y ve el ArUco a menos de 3 m | 5 ciclos seguidos alineado → LLEGÓ; si lo pierde más de 2 s → DEAMBULAR | 318–323 y 345–359 |
-| **LLEGÓ** | Quieto | Se acopló, o llegó a la base por estima | — | 259–260 |
-
-MIEDO y ACOPLAR son iguales en los dos modos. DEAMBULAR y CONOS se explican aquí para el modo ruta; lo que cambia con `--seguir` está en «Modo `--seguir`, en detalle».
-
-### DEAMBULAR, en detalle
+### Control de avance
 
 - **Parte de la Tarea 8** (`comportamientos.py`, líneas 73–79). Braitenberg 3b, cruzado e inhibitorio:
   - cada lado tiene una «rueda virtual»: `vIzq = 150 − 120·sDer` y `vDer = 150 − 120·sIzq` (mm/s);
@@ -122,7 +93,7 @@ MIEDO y ACOPLAR son iguales en los dos modos. DEAMBULAR y CONOS se explican aqu�
   1. algo en el camino a menos de 50 cm → MIEDO;
   2. el punto actual es de conos y ve la pareja esperada → CONOS;
   3. el punto actual es la base y ve el ArUco a menos de 3 m → ACOPLAR;
-  4. llegó al punto por estima (a menos de 20 cm, o ya lo pasó) → siguiente punto (`alcanzado`, líneas 194–200).
+  4. al llegar a la zona de una puerta sin verla, busca. Los demás puntos se completan por estima. Si deja de acercarse al objetivo, busca y reintenta.
 
 ### MIEDO, en detalle
 
@@ -148,15 +119,15 @@ Es el de la Tarea 8, igual (`comportamientos.py`, líneas 82–91):
 - **MIEDO dentro de CONOS** (líneas 308–313): solo si el obstáculo está **antes** de la pareja. Los conos mismos no lo disparan: el hueco de la puerta (~37 cm entre las bases de los conos) es casi igual a la franja de MIEDO (36 cm).
 - **Salir:**
   - cruzó (llegó al punto de cruce o lo pasó) → siguiente punto (líneas 316–317);
-  - la perdió más de 2 s y la última vez estaba a más de 1 m → DEAMBULAR (líneas 314–315). Si la vio a menos de 1 m, la cruza aunque la pierda.
+  - la perdió más de 2 s y la última vez estaba a más de 1 m → `AVANZAR_RUTA` en el modo ruta. Si la vio a menos de 1 m, la cruza aunque la pierda.
 
 ### ACOPLAR, en detalle (`acoplar`, líneas 345–359)
 
 - `w` centra el ArUco en la imagen: 1 °/s por grado, máximo 20 °/s.
-- `vx` se acerca hasta que la cámara queda a 0,65 m del ArUco (`D_ACOPLE_M`, línea 90; antes 0,30): 300 mm/s por metro de error, máximo 100 mm/s. El ArUco del F3-03 llega hasta 24,5 cm del piso; con fotos de la cámara del robot a 0,8, 0,7, 0,6 y 0,5 m, se detecta hasta ~0,58 m (con 1–2 cm de error en la distancia) y a 0,5 m ya sale cortado por arriba. Si se acercara más, lo perdería y volvería a DEAMBULAR.
+- `vx` se acerca hasta que la cámara queda a 0,65 m del ArUco (`D_ACOPLE_M`, línea 90; antes 0,30): 300 mm/s por metro de error, máximo 100 mm/s. El ArUco del F3-03 llega hasta 24,5 cm del piso; con fotos de la cámara del robot a 0,8, 0,7, 0,6 y 0,5 m, se detecta hasta ~0,58 m (con 1–2 cm de error en la distancia) y a 0,5 m ya sale cortado por arriba. Si se acercara más, lo perdería y perdería la referencia de acople.
 - `vy` lo enderezaba de lado con la asimetría de los bordes (líneas 352–353). **Plan B (27 nov):** como de lado el robot no arranca, `VY_AR_MAX = 0` (línea 97; antes 60), así que `vy` siempre es 0 (documento 1).
 - Si está alineado (distancia ±3 cm y ángulo ±3°) durante 5 ciclos seguidos → LLEGÓ. La asimetría ya no se pide: `TOL_ASIM = 1.0` (línea 99; antes 0,01), porque sin moverse de lado no se puede corregir.
-- Si deja de ver el ArUco, se queda quieto; si pasan más de 2 s, vuelve a DEAMBULAR.
+- Si deja de ver el ArUco, se queda quieto; si pasan más de 2 s, retoma el avance del modo activo.
 
 ## Cómo se ubica el robot («el mapeo»)
 
@@ -206,12 +177,11 @@ Solo con la pareja a menos de 1,5 m (de lejos la distancia es menos precisa):
 
 ## Modo `--seguir`, en detalle
 
-En la primera corrida en el F3-03, desde la pareja de la puerta, el robot sí veía la pareja siguiente, pero como no estaba donde decía la ruta, la ignoró. La ruta real todavía no se ha medido, así que David propuso no usar las coordenadas: el robot va a la pareja más cercana que ve, la cruza y busca otra, hasta encontrar el ArUco. Se corre con `--seguir`; sin esa opción todo funciona igual que antes.
+En la primera corrida en el F3-03, desde la pareja de la puerta, el robot sí veía la pareja siguiente, pero como no estaba donde decía la ruta, la ignoró. La ruta real todavía no se ha medido, así que David propuso no usar las coordenadas: el robot va a la pareja más cercana que ve, la cruza y busca otra, hasta encontrar el ArUco. Se corre con `--seguir`.
 
 El código está en `pasoSeguir` y sus funciones (líneas 361–479), con las constantes en las líneas 102–112. En `main()` (líneas 683–690) se quitan los conos de las parejas ya cruzadas antes de buscar la pareja.
 
-- **DEAMBULAR:** el de la Tarea 8. Si antes vio otra pareja, gira hacia donde la vio. Si en 3 s no ve nada, pasa a BUSCAR (`T_AVANZAR_S`).
-- **BUSCAR (nuevo):** gira en su lugar a 30 °/s (`W_BUSCAR`, casi lo mismo que MIEDO) hacia el lado donde vio otra pareja por última vez; si no vio ninguna, a la izquierda. Si en una vuelta (13 s) no ve nada, vuelve a DEAMBULAR, apuntando a un punto 3 m después de la última pareja, en la dirección en que la cruzó. Como siempre se mueve, no se queda quieto más de 1 minuto.
+- **EXPLORAR, IR_HACIA_PAREJA y BUSCAR** combinan el avance libre, la aproximación y el giro descritos en la tabla de estados.
 - **CONOS:** igual que antes, pero sin corregir la estima (no hay croquis). Acepta parejas hasta 4,5 m (`D_SEGUIR_M`; en el F3-03 se vieron a 3,4–4,3 m). Si en el camino ve otra pareja a más de 1 m de la que sigue, la recuerda para después. Al cruzar guarda dónde quedó la pareja y pasa a BUSCAR.
 - **MIEDO y ACOPLAR:** iguales.
 
@@ -242,7 +212,7 @@ Se puso el robot frente a la pareja de la puerta del F3-03, a ~1,15 m, con `--se
 ### Lo que falta, en orden
 
 1. **Ver por qué la pareja aparece y desaparece.** Revisar las fotos de ese registro (cada cono sale con su distancia) o correrlo quieto con `--ver` frente a la pareja. Si los dos conos salen con distancias muy distintas, la separación queda fuera de 0,30–0,90 m y no se acepta la pareja.
-2. **Comprometerse a cruzar desde más lejos.** Hoy, si pierde la pareja a más de 1 m, la abandona (`D_COMPROMISO_M = 1.0` y `T_PERDIDA_S = 2.0`, líneas 81–82). Propuesta: en `--seguir`, desde 1,5 m, seguir hacia el centro por la estima. Sin hacer.
+2. **Comprometerse a cruzar desde más lejos.** En la versión del 27 nov, si perdía la pareja a más de 1 m, la abandonaba (`D_COMPROMISO_M = 1.0` y `T_PERDIDA_S = 2.0`, líneas 81–82). Propuesta: en `--seguir`, desde 1,5 m, seguir hacia el centro por la estima. Sin hacer.
 3. **Ajustar el IR 1** (pin 22 de la Teensy) para que no frene al pasar junto a los conos ni vea el piso brillante del F3-03.
 4. **Confirmar la salida y el número de parejas** para `--parejas`.
 5. **Batería.** Con la LiPo y el PowerBoost a los motores les llegan ~3 V y salen fallas de locomoción (`PWM_ALTO_SIN_ENCODER`, `SENTIDO_ENCODER`). El plan de 7,4 V está en el documento 1. Antes de cambiarla hay que preguntarle al profe (le dijo a César que dejara la batería que él dio) y quitar los puentes VMS–5V de los drivers.
@@ -271,7 +241,7 @@ python3 navegacion.py --seco --seguir --parejas 3 --ver # lo mismo sin motores y
 - Se arranca con el **pulsador del robot** (el de arranque y paro). **El botón blanco de la Teensy no**: ese es para grabar programas y deja la Teensy en «modo de grabar».
 - `--ver` abre una ventana con lo que ve la cámara (líneas 29–30 y 635–637). Hay que correrlo desde la Terminal del escritorio de la Pi por VNC; por SSH sale con un aviso. Con la ventana, los ciclos tardan 11–40 ms. En la presentación se corre sin `--ver` y con el VNC cerrado.
 - No abrir miniterm en `/dev/ttyUSB0` mientras corre `navegacion.py`: los dos leen el mismo puerto y sale `SerialException ... multiple access on port`.
-- Guarda `registros/nav_<fecha>.csv` con una fila por ciclo: tiempo, estado, punto, x, y, rumbo, comando, distancia al frente, estímulos, conos, pareja, ArUco, ms por ciclo y avisos (líneas 598–625).
+- Guarda `registros/nav_<fecha>.csv` con una fila por ciclo: tiempo, estado, punto, x, y, rumbo, comando, distancia al frente, estímulos, conos, pareja, ArUco, ms por ciclo, avisos y la activación que produjo el estado actual. La terminal muestra cada transición y repite esa activación con el estado cada medio segundo.
 - También guarda una foto en cada cambio de estado, con lo que vio (máximo 60).
 
 ## Qué está probado y qué no
@@ -290,6 +260,7 @@ python3 navegacion.py --seco --seguir --parejas 3 --ver # lo mismo sin motores y
 - **Falta probar en el robot:**
   - [x] `--seco --casa`: que cambien los estados y que cada ciclo tarde menos de 100 ms.
   - [x] `--casa` en el pasillo con una pareja (sin ArUco) y con cajas.
+  - [ ] Los nuevos estados de avance, el radio de búsqueda de 20 cm y el criterio inicial de 10 cm en 8 s.
   - [ ] El cambio de MIEDO (50/60 cm y el frente de dos matrices).
   - [x] ACOPLAR con el ArUco real (27 nov, F3-03: LLEGÓ a 0,64 m del ArUco, 1,6°).
   - [ ] `--seguir` desde la puerta del F3-03: primera prueba el 27 nov, no pasó de la primera pareja (ver la sección de `--seguir`).
