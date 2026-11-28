@@ -45,6 +45,8 @@ Hay dos modos:
 
 ### Estados de avance y búsqueda
 
+Para arrancar en espejo, `--seguir --salida normal` y `--seguir --salida lluvia` usan `ESPERAR_PUERTA` y `BUSCAR_SALIDA` durante las dos primeras puertas. Después se aplica el recorrido de este diagrama. [Selección de puertas, comandos y ejemplo de terminal](06_Cambios_maquina_de_estados.md#salida-normal-y-salida-por-lluvia)
+
 ```mermaid
 stateDiagram-v2
     ESPERA --> AVANZAR_RUTA: ruta habilitada y matriz disponible

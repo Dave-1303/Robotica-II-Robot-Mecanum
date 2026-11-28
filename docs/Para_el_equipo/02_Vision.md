@@ -12,7 +12,7 @@ No se usa IA para los conos. El profe (clase del 27 oct) habló del costo de los
 - La clase `Camara` (líneas 38–55) prende la cámara; `foto()` devuelve una imagen lista para OpenCV.
 - Constantes medidas el 25 nov:
   - `F_PX = 516`: distancia focal en píxeles (línea 15). Hasta el 27 nov era 530, el valor teórico; 516 es lo que se midió el 25 nov, y en el F3-03, con la pareja a ~1,5 m medidos con cinta, 530 daba 1,56 m y 516 da 1,52 m;
-  - `X_CAM_M = 0.08`: la cámara está 8 cm adelante del centro del robot (línea 16).
+  - `X_CAM_M = 0.08` en `Navegacion/parejas.py` sitúa la cámara 8 cm por delante del centro del robot.
 
 ## Conos: `mascaraConos()` y `buscarConos()` (líneas 63–98)
 
@@ -58,12 +58,12 @@ Es la distancia **hacia adelante**, no en línea recta. En la prueba, un cono a 
 > x = 0,08 + d   (hacia adelante, desde el centro del robot)
 > y = d · tan(ang)   (hacia la izquierda)
 
-## Parejas: `buscarPareja()` (líneas 108–122)
+## Geometría de parejas en `Navegacion/parejas.py`
 
-1. Prueba todas las combinaciones de dos conos (líneas 111–112).
-2. Acepta las que están separadas entre 30 y 90 cm (60 ± 30 cm; líneas 115–116; constantes en las líneas 25–26). El enunciado dice 50 cm, pero el 27 nov, en el F3-03, unos compañeros pusieron parejas a 66 cm y no se sabe cómo las va a poner el profe. Con el rango de antes (30–70 cm) esa pareja pasaba raspando: con la luz del laboratorio la cámara la medía en 0,69–0,74 m.
-3. Se queda con la pareja más cercana (línea 119).
-4. Devuelve (líneas 120–121):
+1. `candidatas()` prueba todas las combinaciones de dos conos.
+2. Acepta las que están separadas entre 30 y 90 cm (`SEP_PAREJA_M` y `TOL_SEP_M`). El enunciado dice 50 cm, pero el 27 nov, en el F3-03, unos compañeros pusieron parejas a 66 cm y no se sabe cómo las va a poner el profe. Con el rango de antes (30–70 cm) esa pareja pasaba raspando: con la luz del laboratorio la cámara la medía en 0,69–0,74 m.
+3. `buscarPareja()` elige la más cercana en la navegación habitual. Con una salida en espejo, `Maquina.elegirPareja()` compara las candidatas según la puerta y el lado del desvío. [Criterios de la salida normal y por lluvia](06_Cambios_maquina_de_estados.md#salida-normal-y-salida-por-lluvia)
+4. Cada candidata incluye estos datos.
    - el centro de la pareja (`x`, `y`), su distancia `d` y su ángulo `ang`;
    - `linea`: el ángulo de la línea entre los dos conos. La máquina de estados lo usa para corregir hacia dónde mira el robot (documento 3).
 

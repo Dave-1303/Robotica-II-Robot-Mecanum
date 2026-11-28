@@ -8,12 +8,12 @@ import time
 
 import cv2
 import numpy as np
+from parejas import buscarPareja, posicion
 
 ANCHO, ALTO = 640, 480
 
 # ---- Camara (prueba de distancias, 25 nov) ----
 F_PX = 516.0            # distancia focal en px a 640 de ancho (~62 grados). 27 nov: era 530 (teorica); 516 medida el 25 nov, y en el F3-03 con 530 la pareja salia ~4 % lejos
-X_CAM_M = 0.08          # la camara esta 8 cm adelante del centro del robot (medido 25 nov)
 
 # ---- Conos ----
 H_CONO_M = 0.24         # 9.5 pulgadas = 24 cm. 26 nov: son los conos del profe, los mismos de la presentacion
@@ -22,8 +22,6 @@ H_ROJO_MIN = 170        # 27 nov: con la luz del F3-03 la base del cono sale roj
 S_MIN, V_MIN = 185, 80  # 25 nov: S 120 -> 170, una caja de carton (S ~125) pasaba como cono; los conos dan S >= 195
                         # 27 nov: 170 -> 185, el reflejo del piso del F3-03 junto a la base (S <= ~175) se pegaba al cono
 AREA_MIN = 300          # px, para no tomar puntitos sueltos como cono
-SEP_PAREJA_M = 0.60     # 27 nov: era 0.50 (enunciado); en el F3-03 pusieron parejas a 66 cm
-TOL_SEP_M = 0.30        # se acepta una pareja si su separacion da entre 0.30 y 0.90 m (antes 0.30-0.70)
 
 # ---- ArUco de la base (27 nov: medido en el F3-03, hoja pegada en la pared con el texto "ID 1") ----
 DICCIONARIO = cv2.aruco.DICT_ARUCO_ORIGINAL   # 27 nov: era DICT_4X4_50; con 4x4 no lo detecta
@@ -96,30 +94,6 @@ def buscarConos(img, mascara=None):
                       "d": F_PX * H_CONO_M / h,     # d = f * H / h (camara estenopeica), distancia hacia adelante
                       "ang": angulo(cx)})
     return conos
-
-
-def posicion(d, ang):
-    """De distancia hacia adelante y angulo vistos por la camara a (x, y) en el marco del robot."""
-    # 25 nov: el alto del cono da la distancia hacia adelante, no en linea recta
-    # (en la prueba, un cono a 1.5 m y 50 cm al lado salio del mismo alto que uno de frente)
-    return X_CAM_M + d, d * math.tan(math.radians(ang))
-
-
-def buscarPareja(conos):
-    """La pareja mas cercana: dos conos separados ~50 cm. Devuelve su centro o None."""
-    mejor = None
-    for i in range(len(conos)):
-        for j in range(i + 1, len(conos)):
-            x1, y1 = posicion(conos[i]["d"], conos[i]["ang"])
-            x2, y2 = posicion(conos[j]["d"], conos[j]["ang"])
-            if abs(math.hypot(x1 - x2, y1 - y2) - SEP_PAREJA_M) > TOL_SEP_M:
-                continue
-            xc, yc = (x1 + x2) / 2, (y1 + y2) / 2
-            d = math.hypot(xc, yc)
-            if mejor is None or d < mejor["d"]:
-                mejor = {"x": xc, "y": yc, "d": d, "ang": math.degrees(math.atan2(yc, xc)),
-                         "linea": math.degrees(math.atan2(y2 - y1, x2 - x1))}   # sirve para corregir el rumbo
-    return mejor
 
 
 def buscarAruco(img):
