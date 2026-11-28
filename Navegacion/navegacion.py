@@ -2,18 +2,25 @@
 # Parte de la Tarea 8 (DEAMBULAR y MIEDO, en comportamientos.py) y le agrega la ruta del croquis,
 # las parejas de conos y el ArUco de la base (vision.py).
 #
+# Modo ruta (sin --seguir, queda de respaldo):
 #   ESPERA -> DEAMBULAR <-> MIEDO
 #             DEAMBULAR -> CONOS   -> DEAMBULAR (siguiente punto)
 #             DEAMBULAR -> ACOPLAR -> LLEGO
+# Modo --seguir (27 nov, el de la presentacion): no usa la ruta, va de pareja en pareja. Ver pasoSeguir().
+#   ESPERA -> DEAMBULAR <-> MIEDO
+#             DEAMBULAR -> BUSCAR (3 s sin ver parejas) -> DEAMBULAR (una vuelta sin ver nada)
+#             DEAMBULAR o BUSCAR -> CONOS -> BUSCAR (la cruzo)
+#             DEAMBULAR o BUSCAR -> ACOPLAR (no ve parejas y ve el ArUco) -> LLEGO
 #   ESPERA    = quieto hasta que la Teensy diga HABILITADO (boton). Tambien si se detiene en el camino.
-#   DEAMBULAR = el de la Tarea 8 + gira hacia el siguiente punto de la ruta (por estima)
+#   DEAMBULAR = el de la Tarea 8 + gira hacia el siguiente punto (con --seguir, hacia la ultima pareja vista)
 #   MIEDO     = el de la Tarea 8, igual
-#   CONOS     = va al centro de la pareja que ve la camara y la cruza. De cerca corrige la estima
+#   BUSCAR    = solo con --seguir: gira en su lugar hasta ver una pareja no cruzada o el ArUco
+#   CONOS     = va al centro de la pareja que ve la camara y la cruza. En modo ruta, de cerca corrige la estima
 #               (rumbo y posicion) con donde el croquis dice que esta la pareja (seccion 8 del enunciado)
-#   ACOPLAR   = se centra (w), se endereza (vy) y se acerca (vx) al ArUco
+#   ACOPLAR   = se centra (w) y se acerca (vx) al ArUco (27 nov: sin vy, plan B)
 #   LLEGO     = quieto
-# En CONOS y ACOPLAR no se entra a MIEDO: los conos y la pared de la base tambien salen en la matriz.
-# Ahi guia la camara y los IR de la Teensy quedan de seguridad.
+# En ACOPLAR no se entra a MIEDO, y en CONOS solo si el obstaculo esta antes de la pareja: los conos y
+# la pared de la base tambien salen en la matriz. Ahi guia la camara y los IR de la Teensy quedan de seguridad.
 #
 # Entra por el USB de la IdeaBoard: la matriz (#matriz) y las velocidades medidas de la Teensy (telemetria 2).
 # Sale: "vx,vy,w" (mm/s, mm/s, grados/s); la IdeaBoard se lo pasa a la Teensy.
@@ -21,8 +28,7 @@
 #                                                 con --casa usa la ruta corta de prueba RUTA_CASA)
 # 27 nov: con --ver abre una ventana con lo que ve la camara. Correrlo desde la Terminal del escritorio
 #         (por VNC), no por SSH. En la presentacion se corre sin --ver.
-# 27 nov: con --seguir no usa la ruta (idea de David): va a la pareja mas cercana que no ha cruzado,
-#         la cruza y gira en su lugar (BUSCAR) hasta ver otra pareja o el ArUco. Ver pasoSeguir().
+# 27 nov: con --seguir --parejas N va de pareja en pareja (N = parejas del recorrido; si no se pone, 5).
 # Se detiene con Ctrl+C, con el boton de la Teensy o si se cae el SSH. Siempre termina mandando 0,0,0.
 # Guarda un registro .csv y fotos de cada cambio de estado en la carpeta registros/.
 

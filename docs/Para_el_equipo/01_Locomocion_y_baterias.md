@@ -57,8 +57,8 @@ Esta medición todavía no se ha hecho. El primer intento (27 nov) no sirvió: s
 ## Plan B: sin moverse de lado (aplicado el 27 nov)
 
 - DEAMBULAR, MIEDO y CONOS ya mandaban solo `vx` y `w`, como un robot diferencial.
-- ACOPLAR era el único que usaba `vy`, para enderezarse frente al ArUco. Ahora `VY_AR_MAX = 0` (`navegacion.py`, línea 91; antes 60), así que se acerca a la base solo girando y avanzando.
-- También se cambió `TOL_ASIM = 1.0` (línea 93; antes 0,01). ACOPLAR solo daba por llegado al robot si quedaba exactamente de frente al ArUco, y sin moverse de lado no puede corregir eso: se iba a quedar esperando para siempre. Ahora le basta con la distancia y el ángulo.
+- ACOPLAR era el único que usaba `vy`, para enderezarse frente al ArUco. Ahora `VY_AR_MAX = 0` (`navegacion.py`, línea 97; antes 60), así que se acerca a la base solo girando y avanzando.
+- También se cambió `TOL_ASIM = 1.0` (línea 99; antes 0,01). ACOPLAR solo daba por llegado al robot si quedaba exactamente de frente al ArUco, y sin moverse de lado no puede corregir eso: se iba a quedar esperando para siempre. Ahora le basta con la distancia y el ángulo.
 - Lo que se pierde es la corrección lateral fina; hay que llegar a la base lo más derecho posible.
 - Para volver al plan A (con la batería), se devuelven esos dos números (60 y 0,01).
 - Con esto el robot hizo el recorrido de prueba en la casa sin moverse de lado (documento 5).

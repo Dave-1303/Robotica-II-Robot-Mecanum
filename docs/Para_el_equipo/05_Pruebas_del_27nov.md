@@ -92,7 +92,7 @@ Se pusieron tres cajas:
 Como el frente se revisa bien solo cada ~1,4 s, en ese rato el robot avanza 10–15 cm. Se hicieron dos cambios:
 
 1. MIEDO entra con menos de **50 cm** y sale con más de **60** (antes 40 y 50; `comportamientos.py`, líneas 25–28).
-2. El frente que se usa es el **más cercano de las dos últimas matrices** (`navegacion.py`, líneas 665–672). Así no sale de MIEDO con la pasada que no ve la caja.
+2. El frente que se usa es el **más cercano de las dos últimas matrices** (`navegacion.py`, líneas 671–678). Así no sale de MIEDO con la pasada que no ve la caja.
 
 Repitiendo con las lecturas reales de las corridas 1 y 3, MIEDO habría entrado a 41 y 49 cm, en vez de 27 y 30. Falta probarlo en el robot.
 

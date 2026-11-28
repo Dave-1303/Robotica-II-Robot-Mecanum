@@ -54,8 +54,8 @@ No se cambiaron los estados de la Teensy (DETENIDO, HABILITADO), el botón ni el
 
 | En el diagrama | Qué pasó | Dónde está ahora |
 |---|---|---|
-| **Inicio** (validar sensores) | Pasó a ser **ESPERA**: espera el botón de la Teensy (`HABILITADO`) y la primera matriz. No valida los sensores aparte: eso lo cubren las protecciones de la Teensy (encoders) y que llegue la matriz | `navegacion.py`, 255–262 |
-| **Deambular** (cruzado −) | Se usó: Braitenberg 3b, cruzado e inhibitorio. En el proyecto, además, gira hacia el siguiente punto de la ruta | `comportamientos.py`, 73–79; `navegacion.py`, 320–326 |
+| **Inicio** (validar sensores) | Pasó a ser **ESPERA**: espera el botón de la Teensy (`HABILITADO`) y la primera matriz. No valida los sensores aparte: eso lo cubren las protecciones de la Teensy (encoders) y que llegue la matriz | `navegacion.py`, 261–268 |
+| **Deambular** (cruzado −) | Se usó: Braitenberg 3b, cruzado e inhibitorio. En el proyecto, además, gira hacia el siguiente punto de la ruta | `comportamientos.py`, 73–79; `navegacion.py`, 326–332 |
 | **Miedo** (directo +) | Se usó: Braitenberg 2a para elegir el sentido de giro; gira en su sitio | `comportamientos.py`, 82–91 |
 | Umbrales 45 / 60 cm | En la Tarea 8 quedaron en 40 / 50 cm, porque con 45 / 60 daba muchas vueltas. **El 27 nov se subieron a 50 / 60 cm**: en el robot el frente se revisa bien cada ~1,4 s y con 40 entraba a MIEDO con la caja a 27–30 cm (documentos 3 y 5) | `comportamientos.py`, 25–28 |
 | `d` = mínimo de los sensores | Se cambió por la distancia libre dentro de una franja del ancho del robot (±18 cm), para que pase entre una caja y una pared | `comportamientos.py`, 54–59 |
@@ -96,8 +96,8 @@ También se confirmó en el robot que `SIGNO_W = +1` (w positivo gira a la izqui
 | `deambular()` | `deambular(e)`; devuelve `(vx, w)` | `comportamientos.py`, 73–79 |
 | elegir el sentido de MIEDO | `elegirSentidoMiedo(e)` | `comportamientos.py`, 82–86 |
 | `miedo()` | `miedo(sentido)` | `comportamientos.py`, 89–91 |
-| `actualizarEstadoAuto()` (transiciones) | dentro de `Maquina.paso()` | `navegacion.py`, 270–292 |
-| `mandarTeensy()` por `Serial2` | `Enlace.mandar()`, por el USB de la IdeaBoard (`vx,vy,w`) | `navegacion.py`, 576–583 |
+| `actualizarEstadoAuto()` (transiciones) | dentro de `Maquina.paso()` | `navegacion.py`, 276–298 |
+| `mandarTeensy()` por `Serial2` | `Enlace.mandar()`, por el USB de la IdeaBoard (`vx,vy,w`) | `navegacion.py`, 582–589 |
 
 La IdeaBoard todavía tiene `Comportamiento.ino` y el comando `#auto` de la Tarea 8, pero en el proyecto no se usan: ahora solo manda la matriz y le pasa los comandos a la Teensy.
 
