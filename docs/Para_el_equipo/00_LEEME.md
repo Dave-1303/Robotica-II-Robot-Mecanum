@@ -1,6 +1,6 @@
 # Documentos para la reunión del equipo (26–27 nov)
 
-Son cinco documentos cortos, uno por tema, para leerlos en este orden. Los cuatro primeros se escribieron el 26 nov y se actualizaron el 27; el quinto cuenta las pruebas del 27 nov.
+Para ponerse al día con la navegación del 28 de noviembre, empiecen por la [guía de cambios de la máquina de estados](06_Cambios_maquina_de_estados.md). Los documentos 1 a 5 recogen el contexto y las pruebas de los días 26 y 27.
 
 | # | Archivo | De qué trata | Le interesa sobre todo a |
 |---|---|---|---|
@@ -9,6 +9,7 @@ Son cinco documentos cortos, uno por tema, para leerlos en este orden. Los cuatr
 | 3 | `03_Maquina_de_estados.md` | La máquina de estados del proyecto, estado por estado, y cómo se ubica el robot en el recorrido (el «mapeo») | todos |
 | 4 | `04_Cambios_al_codigo_de_Cesar_y_Daniel.md` | Qué se cambió de sus códigos y qué se usó de sus máquinas de estados | César y Daniel |
 | 5 | `05_Pruebas_del_27nov.md` | Las primeras pruebas de la navegación en el robot: recorrido, obstáculos, lo que falló y cómo se arregló | todos |
+| 6 | [Cambios de la máquina de estados](06_Cambios_maquina_de_estados.md) | Cómo reconocer el objetivo de avance, interpretar una búsqueda y verificar el resultado en la terminal | todos |
 
 ## Sobre el código
 
