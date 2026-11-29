@@ -5,7 +5,7 @@
 - Hacia adelante y girando en su sitio, el robot anda bien.
 - De lado no arranca: las cuatro ruedas se quedan quietas aunque reciban toda la potencia.
 - **Plan B (aplicado el 27 nov):** la navegación ya no usa movimiento de lado. ACOPLAR era el único estado que lo usaba.
-- **Arreglo de fondo:** darles más voltaje a los motores con una batería de 7,4 V (falta comprar el portapilas y el interruptor).
+- **Arreglo de fondo:** darles más voltaje a los motores con una batería de 7,4 V. **Instalada el 28 nov** (ver «Batería 2S instalada»). Adelante y girando arranca mejor; de lado todavía no anda bien, así que el plan B se queda.
 - **Adaptadores de las ruedas:** el 27 nov se rompieron dos. Ya hay un modelo en 3D para imprimir repuestos (ver al final).
 
 ## Lo que se probó (26 nov)
@@ -63,7 +63,21 @@ Esta medición todavía no se ha hecho. El primer intento (27 nov) no sirvió: s
 - Para volver al plan A (con la batería), se devuelven esos dos números (60 y 0,01).
 - Con esto el robot hizo el recorrido de prueba en la casa sin moverse de lado (documento 5).
 
-## Plan con baterías: el arreglo de fondo
+## Batería 2S instalada (28 nov)
+
+**Cómo quedó conectado:**
+
+- Dos IMR18650 de 1200 mAh en serie (8,26 V recién cargadas) → interruptor → **VMS del driver derecho**. De ahí sale un cable al VMS del driver izquierdo. El − de la batería va al GND del driver derecho.
+- Los bornes **5V de los dos drivers quedan vacíos** (se quitó el cable VMS–5V) y los dos pines **5V-EN tienen su tapita**, así que el regulador de cada driver hace sus 5 V de control.
+- Los servos y los sensores se alimentan desde la misma batería con un **LM2596** ajustado a 5,13 V, que va a la bornera de los servos. El capacitor de 470 µF en IO04 se dejó.
+- Se quitaron el PowerBoost y el Pocket Juice.
+- No dejar que la batería baje de 6,6 V (3,3 V por celda): hay que medirla antes de cada prueba.
+
+**Programa (`Locomocion_Final.ino`):** las tablas y el PI se hicieron con ~5 V, así que el control sigue trabajando en «PWM de 5 V» y al escribir al pin se multiplica por `ESCALA_PWM = 0.7`. Por eso `PWM_MAX = 255 / 0,7 ≈ 364` (internos) equivale a 255 en el pin. Al aire se probó primero con 0,6; en el piso, con 0,7, lo que usa al andar cuadra con lo que da la tabla con `FF_PISO`. `PWM_ALTO` (la protección de la rueda trabada) pasó de 180 a 0,9 · `PWM_MAX`, porque con la escala 180 internos eran solo 108 en el pin y la protección cortaba el despegue antes de tiempo. El hex grabado es `Locomocion_Final_28nov_2s_b.hex`.
+
+**Resultados en el piso (28 nov):** adelante, atrás y girando arranca y anda (tarda ~0,7 s en arrancar). De lado a la izquierda avanza a pulsos y a la derecha no arranca, así que la navegación sigue sin usar `vy` (plan B). La rueda 4 (trasera derecha) dio `FALLA,PWM_ALTO_SIN_ENCODER` una vez, estando 0,75 s a todo sin girar: hay que revisarla (si gira libre a mano, el adaptador y los cables del driver trasero). Con esta batería el robot hizo los recorridos completos del F3-03 (documento 7).
+
+## Plan con baterías: el arreglo de fondo (como se planeó el 26 nov)
 
 **Idea:** alimentar los motores con 7,4 V en vez de 5 V. Restando lo que se pierde en el driver, les llegan unos 5–6 V en vez de 2,5–3 V: casi el doble de fuerza, y todavía dentro de lo que aguantan (6 V).
 
@@ -130,7 +144,8 @@ No llevan agujero para tornillo; si hace falta, se hace a mano (broca de 2,5 mm 
 ## Pendientes de locomoción
 
 - [ ] Medir VMS con el programa de prueba (2 s en 255).
-- [ ] Comprar el portapilas y el interruptor.
+- [x] Comprar el portapilas y el interruptor, e instalar la batería 2S y el LM2596 (28 nov).
+- [ ] Revisar la rueda 4 (`FALLA,PWM_ALTO_SIN_ENCODER`).
 - [ ] Imprimir los adaptadores (las dos versiones) y probar cuál entra mejor.
 - [ ] Revisar el conector del encoder de la rueda 1 (dio algunas lecturas raras).
 - [x] Plan B en `navegacion.py` (ACOPLAR sin `vy`), 27 nov.

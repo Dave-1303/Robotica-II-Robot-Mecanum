@@ -64,6 +64,11 @@ stateDiagram-v2
     BUSCAR --> CONOS: confirmó la pareja durante el giro
     CONOS --> BUSCAR: cruzó la pareja en modo seguir
     BUSCAR --> EXPLORAR: terminó el giro en modo seguir
+    BUSCAR --> IR_HACIA_PAREJA: pareja lejana, cono suelto o pedazo (28 nov)
+    EXPLORAR --> IR_HACIA_PAREJA: cono suelto o pedazo (28 nov)
+    BUSCAR --> ACOPLAR: ArUco a menos de 4 m
+    ACOPLAR --> ARRIMAR: alineado 5 ciclos (28 nov)
+    ARRIMAR --> LLEGO: lo frenan los IR o recorrió 0,45 m
 ```
 
 | Estado | Objetivo | Cuándo cambia |
@@ -71,7 +76,7 @@ stateDiagram-v2
 | `AVANZAR_RUTA` | Llegar al punto actual del croquis. | Si ve la pareja esperada, entra en `CONOS`. En el tramo de la base, un ArUco dentro del alcance activa `ACOPLAR`. |
 | `EXPLORAR` | Avanzar en modo `--seguir`. Después de un cruce toma como referencia la dirección de salida. | Una pareja cercana activa `CONOS`. Una posición de pareja recordada activa `IR_HACIA_PAREJA`. Sin referencia durante 3 s, entra en `BUSCAR`. |
 | `IR_HACIA_PAREJA` | Acercarse a la última posición estimada de una puerta. | Para entrar en `CONOS`, la pareja debe estar a 4,5 m o menos del robot y su centro a menos de 1 m del recordado. Si llega a menos de 20 cm de la posición sin confirmarla, entra en `BUSCAR`. |
-| `BUSCAR` | Girar a 30 °/s para recuperar una referencia visual. | La cámara sigue activa durante el giro. Tras 13 s (aproximadamente una vuelta), `--seguir` vuelve a `EXPLORAR`. En ruta se reintenta el mismo punto, salvo la puerta omitida descrita abajo. |
+| `BUSCAR` | Girar en su lugar para recuperar una referencia visual. **Desde el 28 nov** gira a 45 °/s por tramos de 30° medidos con la estima: mira quieto 0,4 s, gira 30° y vuelve a mirar (girando, la imagen sale movida). El lado sale de `--giros`, de donde vio otra pareja o del mapa; si no hay nada, la izquierda. | Con `--seguir`, al completar 360° (o a los 30 s) vuelve a `EXPLORAR`. Si ve una pareja lejana, un cono suelto o un pedazo hacia el mapa, deja de girar y va hacia él (`IR_HACIA_PAREJA`; documento 7). En ruta se reintenta el mismo punto, salvo la puerta omitida descrita abajo. |
 
 En ruta, llegar a menos de 20 cm de una puerta sin verla inicia una búsqueda. Si tras el giro el robot sigue en esa zona sin confirmarla, registra **puerta omitida** y avanza al siguiente punto. Una puerta cruzada visualmente se registra como **cruce**. Los puntos ordinarios y la base conservan la llegada por estima.
 
@@ -79,7 +84,7 @@ Los dos estados dirigidos a una posición comprueban el progreso hacia su objeti
 
 En los estados de avance, un obstáculo frontal activa `MIEDO`. Al despejarse el frente, el robot retoma el punto de ruta, la posición recordada o la exploración, según el objetivo pendiente. El paro de la Teensy tiene prioridad y lleva cualquier estado de movimiento a `ESPERA`.
 
-En `--seguir`, los estados de avance y búsqueda pueden entrar en `ACOPLAR` si no hay pareja candidata y la base está a menos de 3 m. Tras cruzar la última puerta configurada se busca el ArUco. Cinco ciclos alineados completan `LLEGO`.
+En `--seguir`, los estados de avance y búsqueda pueden entrar en `ACOPLAR` si no hay pareja candidata y la base está a menos de 4 m (antes 3; 28 nov). Tras cruzar la última puerta configurada se busca el ArUco. Cinco ciclos alineados pasan a `ARRIMAR`, que lleva el robot hasta la pared y termina en `LLEGO` (28 nov; antes pasaban directo a `LLEGO`).
 
 ### Control de avance
 
@@ -128,8 +133,18 @@ Es el de la Tarea 8, igual (`comportamientos.py`, líneas 82–91):
 - `w` centra el ArUco en la imagen: 1 °/s por grado, máximo 20 °/s.
 - `vx` se acerca hasta que la cámara queda a 0,65 m del ArUco (`D_ACOPLE_M`, línea 90; antes 0,30): 300 mm/s por metro de error, máximo 100 mm/s. El ArUco del F3-03 llega hasta 24,5 cm del piso; con fotos de la cámara del robot a 0,8, 0,7, 0,6 y 0,5 m, se detecta hasta ~0,58 m (con 1–2 cm de error en la distancia) y a 0,5 m ya sale cortado por arriba. Si se acercara más, lo perdería y perdería la referencia de acople.
 - `vy` lo enderezaba de lado con la asimetría de los bordes (líneas 352–353). **Plan B (27 nov):** como de lado el robot no arranca, `VY_AR_MAX = 0` (línea 97; antes 60), así que `vy` siempre es 0 (documento 1).
-- Si está alineado (distancia ±3 cm y ángulo ±3°) durante 5 ciclos seguidos → LLEGÓ. La asimetría ya no se pide: `TOL_ASIM = 1.0` (línea 99; antes 0,01), porque sin moverse de lado no se puede corregir.
-- Si deja de ver el ArUco, se queda quieto; si pasan más de 2 s, retoma el avance del modo activo.
+- Si está alineado (distancia ±3 cm y ángulo ±3°) durante 5 ciclos seguidos → ARRIMAR (28 nov; antes LLEGÓ). La asimetría ya no se pide: `TOL_ASIM = 1.0` (línea 99; antes 0,01), porque sin moverse de lado no se puede corregir.
+- **28 nov:** si el ArUco está a más de 12° de lado, primero gira sin avanzar (avanzando no alcanzaba a girar).
+- **Si deja de ver el ArUco (28 nov):** guarda el rumbo donde lo vio por última vez, gira a 20 °/s solo hasta ese rumbo y ahí espera quieto. Si en 4 s no lo vuelve a ver, retoma el avance del modo activo. Antes giraba 3 s a 45 °/s y se pasaba de largo (en una prueba, de +11° a −94°).
+
+### ARRIMAR (28 nov, `arrimar`)
+
+Ya alineado a 0,65 m, sigue derecho a 100 mm/s, centrado con el ArUco mientras lo ve. Termina en LLEGÓ por una de dos razones:
+
+- los IR de la Teensy la frenan frente a la pared («parqueado: la Teensy freno (IR)»);
+- recorre 0,45 m por estima (`D_ARRIMAR_M`, «parqueado por estima»).
+
+No se usó «hasta dejar de ver el ArUco» porque se sale de la imagen a ~0,55 m, todavía lejos de la pared. En los recorridos del 28 nov siempre terminó por estima; falta medir cuánto queda del frente del robot a la pared para ajustar `D_ARRIMAR_M` (la idea es que quede a ~10 cm).
 
 ## Cómo se ubica el robot («el mapeo»)
 
@@ -186,6 +201,11 @@ El código está en `pasoSeguir` y sus funciones (líneas 361–479), con las co
 - **EXPLORAR, IR_HACIA_PAREJA y BUSCAR** combinan el avance libre, la aproximación y el giro descritos en la tabla de estados.
 - **CONOS:** igual que antes, pero sin corregir la estima (no hay croquis). Acepta parejas hasta 4,5 m (`D_SEGUIR_M`; en el F3-03 se vieron a 3,4–4,3 m). Si en el camino ve otra pareja a más de 1 m de la que sigue, la recuerda para después. Al cruzar guarda dónde quedó la pareja y pasa a BUSCAR.
 - **MIEDO y ACOPLAR:** iguales.
+- **28 nov** (detalle en el documento 7):
+  - `--giros izq,der,...` dice hacia qué lado buscar después de cada pareja, y `--mapa lab` da las posiciones aproximadas de las parejas y del ArUco desde la puerta del F3-03;
+  - **cono suelto:** si ve un solo cono entero, se acerca hasta 0,6 m antes para ver la pareja; si no la ve, marca ese cono como visitado y busca;
+  - **pedazos de cono** (solo con mapa): avanza 1 m hacia un pedazo que esté hacia la siguiente pareja del mapa, y toma como pareja un cono entero con un pedazo al lado si el centro coincide con el mapa;
+  - en IR_HACIA_PAREJA también sirve una pareja más cerca que la recordada.
 
 Para que no se devuelva por una pareja que ya cruzó:
 
@@ -213,6 +233,8 @@ Se puso el robot frente a la pareja de la puerta del F3-03, a ~1,15 m, con `--se
 
 ### Lo que falta, en orden
 
+**Actualización 28 nov:** la batería (punto 5) ya está instalada (documento 1), y `--seguir` desde la puerta ya hace el recorrido completo (documento 7). La ruta completa desde la rampa (punto 6) se está probando con otra versión, que todavía no está en el repo.
+
 1. **Ver por qué la pareja aparece y desaparece.** Revisar las fotos de ese registro (cada cono sale con su distancia) o correrlo quieto con `--ver` frente a la pareja. Si los dos conos salen con distancias muy distintas, la separación queda fuera de 0,30–0,90 m y no se acepta la pareja.
 2. **Comprometerse a cruzar desde más lejos.** En la versión del 27 nov, si perdía la pareja a más de 1 m, la abandonaba (`D_COMPROMISO_M = 1.0` y `T_PERDIDA_S = 2.0`, líneas 81–82). Propuesta: en `--seguir`, desde 1,5 m, seguir hacia el centro por la estima. Sin hacer.
 3. **Ajustar el IR 1** (pin 22 de la Teensy) para que no frene al pasar junto a los conos ni vea el piso brillante del F3-03.
@@ -238,6 +260,8 @@ python3 navegacion.py                 # ruta del TEC
 python3 navegacion.py --casa --ver    # igual, mostrando la cámara (desde la Terminal del VNC)
 python3 navegacion.py --seguir --parejas 3              # sin ruta: de pareja en pareja (desde la puerta del F3-03)
 python3 navegacion.py --seco --seguir --parejas 3 --ver # lo mismo sin motores y con la cámara
+python3 navegacion.py --seguir --parejas 3 --mapa lab --ver        # 28 nov: el que llegó solo desde la puerta
+python3 navegacion.py --seguir --parejas 3 --giros izq,der,der     # 28 nov: sin mapa, solo el lado de cada búsqueda
 ```
 
 - Se arranca con el **pulsador del robot** (el de arranque y paro). **El botón blanco de la Teensy no**: ese es para grabar programas y deja la Teensy en «modo de grabar».
@@ -265,7 +289,7 @@ python3 navegacion.py --seco --seguir --parejas 3 --ver # lo mismo sin motores y
   - [ ] Los nuevos estados de avance, el radio de búsqueda de 20 cm y el criterio inicial de 10 cm en 8 s.
   - [ ] El cambio de MIEDO (50/60 cm y el frente de dos matrices).
   - [x] ACOPLAR con el ArUco real (27 nov, F3-03: LLEGÓ a 0,64 m del ArUco, 1,6°).
-  - [ ] `--seguir` desde la puerta del F3-03: primera prueba el 27 nov, no pasó de la primera pareja (ver la sección de `--seguir`).
+  - [x] `--seguir` desde la puerta del F3-03: el 27 nov no pasó de la primera pareja; el 28 nov hizo cuatro recorridos completos, el último en 2 min 18 s y sin tocarlo (documento 7).
   - [ ] La ruta del TEC, con las medidas reales.
 
 ## Pendientes y cosas para decidir

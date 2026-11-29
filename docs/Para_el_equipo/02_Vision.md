@@ -34,6 +34,15 @@ Paso a paso. Los pasos 1 a 3 están en `mascaraConos()` (líneas 63–70), que s
    - **las que tocan el borde izquierdo o derecho** (líneas 92–93, agregado el 27 nov). Con la pareja a unos 0,5 m, cada cono queda a ~265 píxeles del centro y mide ~120 de ancho, así que se sale por el lado. Un cono cortado pierde la punta: se ve más bajito, parece más lejos y su centro se corre. En la primera corrida en la casa eso hizo que la distancia a la pareja **subiera** mientras el robot se acercaba, y la estima se corrió 8 cm hacia atrás y 12° de rumbo. Con esta regla los conos se dejan de usar a ~0,7 m del centro del robot y el robot cruza la pareja por estima (documento 3).
 5. De cada cono guarda el centro `cx`, el alto en píxeles, la caja, la distancia `d` y el ángulo `ang` (líneas 94–97).
 
+### Pedazos de cono (28 nov)
+
+Desde el 28 nov, `buscarConos(img, mascara, pedazos)` también devuelve, en la lista `pedazos`, lo naranja que no pasa como cono entero:
+
+- manchas de al menos 60 px (`AREA_PEDAZO`) que son chicas (menos de 300 px), más anchas que altas o cortadas por un lado;
+- las cortadas abajo no se usan, porque están muy cerca.
+
+De cada pedazo solo se guarda el ángulo, porque el alto no sirve para la distancia. En las fotos del F3-03 son conos tapados por las patas de los bancos de madera o conos lejanos que salen muy chicos. El reflejo del piso debajo de un cono también sale como pedazo, pero no molesta: queda en la misma dirección que el cono. Con `--ver` y en las fotos del registro salen en un recuadro amarillo. Cómo los usa la navegación (solo con `--mapa`) está en el documento 7. Los conos enteros salen igual que antes: se comparó en las 484 fotos de los registros.
+
 ### Distancia (línea 96)
 
 Se usa el modelo de cámara estenopeica: un objeto de alto real H, a una distancia d, se ve con un alto h en píxeles:
@@ -108,7 +117,7 @@ Distancias con un cono de 24 cm:
 ## Lo que falta
 
 - [ ] Revisar el naranja con la luz del laboratorio y del pasillo usando `Vision/calibrar_naranja.py` (con la barra de S en 170).
-- [ ] ArUco: diccionario, ID y tamaño ya medidos (27 nov). **Falta probarlo con la cámara del robot.** Lo que quedaba de la lista original:
+- [x] ArUco probado con la cámara del robot en el F3-03 (27 y 28 nov). Desde el 28 nov se toma desde 4 m (antes 3): se veía a 3,2–3,5 m y se ignoraba. Lo que quedaba de la lista original:
   - tomarle fotos con la cámara del robot, a varias distancias y con la luz del laboratorio (el profe dijo que depende un poco de la luz);
   - medir el lado del cuadro negro (`TAM_ARUCO_M`) y ver qué ID detecta (`ID_BASE`);
   - si con 4×4 no lo detecta, probar otros diccionarios sobre las mismas fotos.
