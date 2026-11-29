@@ -50,7 +50,11 @@ constexpr float RADIO = 0.030f;          // m
 constexpr float K_GEOMETRICO = 0.180f;   // m, l + w
 constexpr uint32_t TS_MS = 50;           // periodo del bucle
 constexpr uint32_t DT_MAX_US = 75000;    // periodo maximo tolerado (1.5 T)
-constexpr float PWM_MAX = 255.0f;        // 8 bits
+// 28 nov: bateria 2S (~8 V) en VMS en vez del PowerBoost (5.2 V). Las tablas y el PI se hicieron con ~5 V,
+// asi que el control sigue en "PWM de 5 V" y al escribir al pin se multiplica por ESCALA_PWM.
+// 28 nov: 0.6 salio al aire; en el piso andando usa lo que da la tabla con FF_PISO si es 0.7
+constexpr float ESCALA_PWM = 0.7f;
+constexpr float PWM_MAX = 255.0f / ESCALA_PWM;   // 364 "de 5 V" = 255 en el pin (era 255, 8 bits)
 constexpr float W_MAX = 6.0f;            // rad/s, limite de referencia (peor caso: lateral en piso)
 constexpr float ACEL_REF = 4.0f;         // rad/s^2, rampa de referencia
 constexpr float W_OBJ_MIN = 0.001f;      // rad/s, debajo se considera referencia cero
@@ -78,7 +82,7 @@ constexpr float FF_M[4][2]  = {{9.80f, 8.43f}, {10.68f, 9.48f},
 constexpr float FF_PISO[4] = {43.0f, 57.0f, 46.0f, 48.0f};
 
 // Protecciones (heredadas de las pruebas).
-constexpr int PWM_ALTO = 180, PERIODOS_SIN_PULSOS = 15;   // 0.75 s
+constexpr int PWM_ALTO = (int)(0.9f * PWM_MAX), PERIODOS_SIN_PULSOS = 15;   // 0.75 s. 28 nov: era 180; con 2S cortaba el despegue a 108 en el pin
 constexpr int PWM_SENTIDO = 80, PERIODOS_SENTIDO = 4;     // 0.20 s
 
 // 5 oct: antes LOG_SERIAL = true (registro L,... siempre). Ahora se elige con el comando t:
@@ -116,7 +120,7 @@ bool estabaHabilitado = false;
 // valor con signo en el sentido de la RUEDA FISICA. Antes de invertir o arrancar
 // apaga EN, fija IN1/IN2 y luego aplica PWM. Valor 0 = motor libre.
 void motor(int i, int valor) {
-  valor = constrain(valor, -255, 255);
+  valor = constrain(valor, -(int)PWM_MAX, (int)PWM_MAX);   // 28 nov: era +-255
   const int c = CANAL_MOTOR[i], electrico = valor * SIGNO_MOTOR[i];
   if (valor == 0) {
     analogWrite(EN[c], 0); digitalWrite(IN1[c], LOW); digitalWrite(IN2[c], LOW);
@@ -126,7 +130,7 @@ void motor(int i, int valor) {
       digitalWrite(IN1[c], electrico > 0 ? HIGH : LOW);
       digitalWrite(IN2[c], electrico < 0 ? HIGH : LOW);
     }
-    analogWrite(EN[c], abs(valor));
+    analogWrite(EN[c], min(255, (int)lroundf(abs(valor) * ESCALA_PWM)));   // 28 nov: escala de la bateria 2S
   }
   pwm[i] = valor;
 }

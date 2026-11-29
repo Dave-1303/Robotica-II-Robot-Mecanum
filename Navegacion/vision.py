@@ -22,6 +22,8 @@ H_ROJO_MIN = 170        # 27 nov: con la luz del F3-03 la base del cono sale roj
 S_MIN, V_MIN = 185, 80  # 25 nov: S 120 -> 170, una caja de carton (S ~125) pasaba como cono; los conos dan S >= 195
                         # 27 nov: 170 -> 185, el reflejo del piso del F3-03 junto a la base (S <= ~175) se pegaba al cono
 AREA_MIN = 300          # px, para no tomar puntitos sueltos como cono
+AREA_PEDAZO = 60        # 28 nov: px; lo naranja que no pasa como cono entero (tapado por las patas de los bancos
+                        # o muy lejos) se devuelve aparte como pedazo, solo con su angulo
 
 # ---- ArUco de la base (27 nov: medido en el F3-03, hoja pegada en la pared con el texto "ID 1") ----
 DICCIONARIO = cv2.aruco.DICT_ARUCO_ORIGINAL   # 27 nov: era DICT_4X4_50; con 4x4 no lo detecta
@@ -68,31 +70,35 @@ def mascaraConos(img):
     return cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, np.ones((1, 7), np.uint8))
 
 
-def buscarConos(img, mascara=None):
-    """Lista de conos: cx, alto (px), d (m hacia adelante desde la camara), ang (grados)."""
+def buscarConos(img, mascara=None, pedazos=None):
+    """Lista de conos: cx, alto (px), d (m hacia adelante desde la camara), ang (grados).
+    28 nov: si se pasa una lista en pedazos, ahi agrega lo naranja que no paso como cono entero (cx, caja, ang)."""
     if mascara is None:
         mascara = mascaraConos(img)
     contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     conos = []
     for c in contornos:
-        if cv2.contourArea(c) < AREA_MIN:
+        area = cv2.contourArea(c)
+        if area < AREA_PEDAZO:
             continue
         x, y, w, h = cv2.boundingRect(c)
-        # 27 nov: en el F3-03 el reflejo del piso se pega abajo del cono. El cono es mas ancho en su base,
-        # asi que el alto se corta en la ultima fila que tenga al menos el 85 % del ancho maximo (70 % dejaba reflejo de cerca)
-        anchos = (mascara[y:y + h, x:x + w] > 0).sum(axis=1)
-        iMax = int(anchos.argmax())
-        h = iMax + 1 + int(np.nonzero(anchos[iMax:] >= 0.85 * anchos[iMax])[0][-1])
-        if h < 0.8 * w:              # un cono es mas alto que ancho
-            continue
-        if y + h >= ALTO - 2:        # cortado abajo: el alto no sirve para la distancia
-            continue
-        if x <= 1 or x + w >= ANCHO - 2:   # 27 nov: cortado a un lado (pareja a ~0.5 m): pierde la punta y el centro se corre
-            continue
-        cx = x + w / 2
-        conos.append({"cx": cx, "alto": h, "caja": (x, y, w, h),
-                      "d": F_PX * H_CONO_M / h,     # d = f * H / h (camara estenopeica), distancia hacia adelante
-                      "ang": angulo(cx)})
+        if area >= AREA_MIN:
+            # 27 nov: en el F3-03 el reflejo del piso se pega abajo del cono. El cono es mas ancho en su base,
+            # asi que el alto se corta en la ultima fila que tenga al menos el 85 % del ancho maximo (70 % dejaba reflejo de cerca)
+            anchos = (mascara[y:y + h, x:x + w] > 0).sum(axis=1)
+            iMax = int(anchos.argmax())
+            hc = iMax + 1 + int(np.nonzero(anchos[iMax:] >= 0.85 * anchos[iMax])[0][-1])
+            # un cono es mas alto que ancho; cortado abajo el alto no sirve para la distancia;
+            # 27 nov: cortado a un lado (pareja a ~0.5 m) pierde la punta y el centro se corre
+            if hc >= 0.8 * w and y + hc < ALTO - 2 and x > 1 and x + w < ANCHO - 2:
+                cx = x + w / 2
+                conos.append({"cx": cx, "alto": hc, "caja": (x, y, w, hc),
+                              "d": F_PX * H_CONO_M / hc,     # d = f * H / h (camara estenopeica), distancia hacia adelante
+                              "ang": angulo(cx)})
+                continue
+        if pedazos is not None and y + h < ALTO - 2:   # 28 nov: cortado abajo = muy cerca, no se usa
+            cx = x + w / 2
+            pedazos.append({"cx": cx, "caja": (x, y, w, h), "ang": angulo(cx)})
     return conos
 
 
@@ -118,9 +124,12 @@ def buscarAruco(img):
     return None
 
 
-def dibujar(img, conos, pareja, aruco, texto):
+def dibujar(img, conos, pareja, aruco, texto, pedazos=()):
     """Copia de la imagen con lo detectado, para guardar fotos del recorrido."""
     out = img.copy()
+    for p in pedazos:                    # 28 nov: pedazos en amarillo
+        x, y, w, h = p["caja"]
+        cv2.rectangle(out, (x, y), (x + w, y + h), (0, 255, 255), 1)
     for c in conos:
         x, y, w, h = c["caja"]
         cv2.rectangle(out, (x, y), (x + w, y + h), (0, 255, 0), 2)
