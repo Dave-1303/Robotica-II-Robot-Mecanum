@@ -89,6 +89,23 @@ Es la distancia **hacia adelante**, no en línea recta. En la prueba, un cono a 
 
   Si el robot está a la izquierda del eje del ArUco, el borde izquierdo queda más cerca y se ve más alto, así que asim > 0. Con asim = 0 el robot está de frente.
 
+### Esquinas a subpíxel y lo que mide de verdad la asimetría (30 nov)
+
+Con `prueba_aruco.py` (el robot quieto a ~0,7 m del ArUco del F3-03, 30 fotos por posición) se vio:
+
+- **Con las esquinas en píxeles enteros la asimetría no sirve:** sale a saltos (0,0071; 0,0074; 0,0056; 0,0262 en posiciones que deberían dar valores parejos). Por eso `vision.py` ahora detecta las esquinas a **subpíxel** (`CORNER_REFINE_SUBPIX` en el detector). Así cada posición varía solo ±0,0003.
+- **Lo que mide es el ángulo entre el robot y la pared, no el corrimiento.** Con el robot corrido pero paralelo a la pared, los dos bordes quedan a la misma distancia de la cámara y la asimetría no cambia. Solo cambia cuando el robot gira para mirar al centro del ArUco, que es lo que hace ACOPLAR. La relación medida es:
+
+  > asim − (−0,0013) ≈ 0,064 · sen β / d
+
+  donde β es el ángulo entre el frente del robot y la perpendicular a la pared, y d la distancia al ArUco. Con β y el ángulo del ArUco en la imagen se calcula cuánto está corrido el robot del eje: ±2–3 cm a 0,7 m.
+- CENTRAR (`--centrar`, documento 8) usa esto: frente al ArUco gira de frente a la pared y se corre de lado hasta el eje. En el F3-03 dejó el robot a 2–3 cm del eje en todas las corridas.
+- A la derecha del ArUco del F3-03 hay una cerca de hierro amarilla. CENTRAR revisa la matriz y no se corre de lado si hay algo cerca que no sea la pared.
+
+### Los conos de la foto para `--corregir` (30 nov)
+
+En cada ciclo `main()` le pasa a la máquina de estados todos los conos de la foto (`maq.conosVistos`), no solo la pareja. Así, después de alinearse, ALINEAR puede ver si quedó en el centro aunque solo se vea un cono: con un solo cono, el centro de la pareja está a 33 cm de él (documento 8).
+
 ## Fotos del recorrido: `dibujar()` (líneas 147–161)
 
 Hace una copia de la imagen con las cajas de los conos, la línea al centro de la pareja y el borde del ArUco. `navegacion.py` guarda una foto en cada cambio de estado; sirven para revisar después qué vio el robot.

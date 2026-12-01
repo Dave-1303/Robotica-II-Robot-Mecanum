@@ -1,5 +1,7 @@
 # 3. Máquina de estados del proyecto
 
+> **Actualización 1 dic:** este documento describe la máquina de estados **hasta el 28 nov**, con su historia (sirve para entender el ciclo principal, MIEDO, la estima y por qué se pasó a `--seguir`). **La versión final está en el [documento 8](08_Version_final.md)**: agrega ALINEAR, CENTRAR, `--corregir`, `--rapido`, el mapa de la pista y las reglas nuevas de las parejas y del ArUco. Los cambios del 30 nov están en el [documento 9](09_Cambios_y_pruebas_del_30nov.md).
+
 Archivos (carpeta `Navegacion/`, corren en la Raspberry Pi 4):
 
 - **`navegacion.py`**: la máquina de estados, la posición por estima, la comunicación con la IdeaBoard y el registro.

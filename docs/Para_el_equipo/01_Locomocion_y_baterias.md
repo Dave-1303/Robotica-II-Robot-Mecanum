@@ -1,5 +1,7 @@
 # 1. Locomoción: qué funciona, qué no y cómo se piensa arreglar
 
+> **Actualización 30 nov:** con la batería 2S y el programa de la Teensy `30nov_lado_b`, el robot **ya se mueve de lado** (sección «Movimiento de lado con la Teensy 30nov_lado_b», al final). La navegación lo usa en ALINEAR y CENTRAR (documento 8). Lo que sigue en «En corto» es como estaba el 28 nov.
+
 ## En corto
 
 - Hacia adelante y girando en su sitio, el robot anda bien.
@@ -140,6 +142,27 @@ Hay dos versiones del agujero del motor:
 - `adaptador_rueda_redondo.stl`: redondo de Ø 4,00 mm, a presión, como el original.
 
 No llevan agujero para tornillo; si hace falta, se hace a mano (broca de 2,5 mm para M3), del lado de la cara plana y a unos 3,5 mm de la punta del motor. Para imprimir: de pie con el agujero chico sobre la cama, 100 % de relleno (o 4 perímetros), PETG o PLA, sin soportes. Cada una pesa unos 2 g; las dos juntas tardan unos 20–30 min.
+
+## Movimiento de lado con la Teensy `30nov_lado_b` (30 nov)
+
+**El problema.** Con `prueba_lado.py` (manda `0,±V,0` unos segundos y resume cada rueda) se vio que de lado, en el piso, las ruedas despegaban con un PWM interno de 300–364, el PI les bajaba el PWM a ~220 y con ~250 se volvían a parar. Andaban a pulsos: giraban solo el 22–33 % del tiempo y el robot iba a ~25 mm/s en vez de 80. De lado giran todos los rodillos y hace falta mucho más empuje que hacia adelante.
+
+**El cambio** (`Locomocion_Final.ino`, solo cuando el comando es de lado: |vy| ≥ 20 mm/s y |vy| ≥ |vx|):
+- `FF_LADO = 100`: se suman 100 de PWM a la prealimentación;
+- `PISO_LADO = 270`: ya girando, el PWM no baja de 270 (justo encima de donde las ruedas se paran).
+
+Hacia adelante y girando no cambia nada. Para saber qué programa tiene la Teensy, se le manda `VERSION?` y contesta `VERSION,30nov_lado_b`. El hex está en `Proyecto/Subir_Teensy/Locomocion_Final_30nov_lado_b.hex`.
+
+**Resultado en el piso:**
+
+| Comando | vy medida | Tiempo girando | Paradas |
+|---|---|---|---|
+| ±80 mm/s | +84 / −82 mm/s | 94–100 % | 0–2 (al arrancar) |
+| ±120 mm/s | +128 / −130 mm/s | 90–100 % | 0–1 |
+
+El robot se mueve de lado sin desviarse: vx ≈ 0 y giro de 0 a −1 °/s. `SIGNO_VY = 1` quedó confirmado (vy positivo = izquierda).
+
+**Ojo:** las ruedas patinan de lado en pisos ásperos o con grietas, y entonces la estima cree que el robot se corrió más de lo que se movió. En la puerta del F3-03 eso lo dejó hasta 22 cm corrido; por eso ALINEAR confirma con la cámara (`--corregir`, documento 8).
 
 ## Pendientes de locomoción
 
