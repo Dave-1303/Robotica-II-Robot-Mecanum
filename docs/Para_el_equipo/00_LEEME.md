@@ -4,6 +4,8 @@
 
 **Para explicar el código en la presentación:** la carpeta [`Version_simple/`](Version_simple/0_LEEME.md) tiene cinco documentos cortos (ciclo principal, Teensy, IdeaBoard y Tarea 8, visión y máquina de estados), con el código y sus números de línea (versión del 1 dic).
 
+**Para entender el código a fondo:** la carpeta [`Version_STE/`](Version_STE/0_LEEME.md) es un manual en formato STE con los mismos temas: términos, idea general en prosa, código con números de línea y una tabla que explica cada línea.
+
 | # | Archivo | De qué trata | Le interesa sobre todo a |
 |---|---|---|---|
 | 1 | `01_Locomocion_y_baterias.md` | El movimiento, la batería 2S y cómo se logró moverse de lado | todos; Daniel por el control |
