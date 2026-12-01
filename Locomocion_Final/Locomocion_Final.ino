@@ -80,6 +80,14 @@ constexpr float FF_M[4][2]  = {{9.80f, 8.43f}, {10.68f, 9.48f},
 // Promedio de dos puntos: PWM con que se para (~0 rad/s) y PWM medio a 3.33 rad/s, menos la tabla.
 // Sin esto, a 50 mm/s el PI bajaba el PWM a ~150, la rueda se paraba y el robot iba a saltos.
 constexpr float FF_PISO[4] = {43.0f, 57.0f, 46.0f, 48.0f};
+// 30 nov: de lado giran todos los rodillos. En el piso las ruedas despegaban con 300-364 internos,
+// al pasar al PI bajaban a ~220 y con ~250 se volvian a parar: iban a pulsos (prueba_lado.py, 0,80,0).
+// Solo si el comando es de lado (|vy| >= 20 mm/s y >= |vx|); adelante y girando no cambia nada.
+constexpr float FF_LADO = 100.0f;        // PWM extra de la prealimentacion de lado
+// 30 nov: de lado, ya girando, el PWM no baja de esto (interno; ~190 en el pin). Se paran con ~250-265.
+// Primero era el 85 % del PWM con que despego: si despegaba con 364 quedaba en 310 y se pasaba (5-8 rad/s
+// pidiendo 4), y si despegaba con 286 quedaba en 243 y se paraba.
+constexpr float PISO_LADO = 270.0f;
 
 // Protecciones (heredadas de las pruebas).
 constexpr int PWM_ALTO = (int)(0.9f * PWM_MAX), PERIODOS_SIN_PULSOS = 15;   // 0.75 s. 28 nov: era 180; con 2S cortaba el despegue a 108 en el pin
@@ -111,6 +119,7 @@ int pwm[4] = {0, 0, 0, 0};               // PWM con signo aplicado
 int dir[4] = {0, 0, 0, 0};               // +1, -1 o 0
 int quietas[4] = {0, 0, 0, 0};           // periodos seguidos casi detenida
 bool despegue[4] = {false, false, false, false};
+bool deLado = false;                     // 30 nov: el comando es de lado
 int sinPulsos[4] = {0, 0, 0, 0}, sentidoMal[4] = {0, 0, 0, 0};
 float vxEst = 0, vyEst = 0, wzEst = 0;   // cinematica directa (depuracion)
 uint32_t tAnteriorMs = 0, tAnteriorUs = 0, tEjecUs = 0;
@@ -173,6 +182,7 @@ void calcularObjetivos() {
   objetivo[1] = (c.vx_m_s + c.vy_m_s + K_GEOMETRICO * c.omega_rad_s) / RADIO;
   objetivo[2] = (c.vx_m_s + c.vy_m_s - K_GEOMETRICO * c.omega_rad_s) / RADIO;
   objetivo[3] = (c.vx_m_s - c.vy_m_s + K_GEOMETRICO * c.omega_rad_s) / RADIO;
+  deLado = fabsf(c.vy_m_s) >= 0.020f && fabsf(c.vy_m_s) >= fabsf(c.vx_m_s);   // 30 nov
   // Saturacion proporcional: conserva la direccion del movimiento.
   float mayor = 0;
   for (int i = 0; i < 4; ++i) mayor = fmaxf(mayor, fabsf(objetivo[i]));
@@ -206,7 +216,8 @@ int controlar(int i, float dt) {
 
   const int s = deseado > 0 ? 0 : 1;
   const float magRef = fmaxf(deseado * ref[i], 0.0f);
-  const float uff = FF_U0[i][s] + FF_PISO[i] + FF_M[i][s] * magRef;  // prealimentacion (26 nov: + piso)
+  const float uff = FF_U0[i][s] + FF_PISO[i] + FF_M[i][s] * magRef   // prealimentacion (26 nov: + piso)
+                    + (deLado ? FF_LADO : 0.0f);                     // 30 nov: de lado
   const float e = deseado * (ref[i] - w[i]);           // error de magnitud
   float u;
   if (despegue[i]) {
@@ -221,6 +232,7 @@ int controlar(int i, float dt) {
   } else {
     const float v = uff + KP[i] * e + integral[i];     // prealimentacion + PI
     u = constrain(v, 0.0f, PWM_MAX);                   // nunca invierte para frenar
+    if (deLado) u = fmaxf(u, PISO_LADO);               // 30 nov: que no se pare (va con el anti-windup)
     integral[i] += dt * (KI[i] * e + KAW * (u - v));   // Euler + back-calculation
   }
   return deseado * (int)lroundf(u);

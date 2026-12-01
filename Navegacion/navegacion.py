@@ -16,14 +16,21 @@
 #   ESPERA    = quieto hasta que la Teensy diga HABILITADO (boton). Tambien si se detiene en el camino.
 #   En los tres estados de avance, MIEDO interrumpe por obstaculo y luego retoma el objetivo.
 #   MIEDO     = el de la Tarea 8, igual
+#   ALINEAR   = 30 nov, con --alinear: si llega muy inclinado a la pareja, se detiene, gira hasta quedar
+#               perpendicular a la linea de los conos, se corre de lado hasta el eje y vuelve a CONOS
+#   ESQUIVAR  = 30 nov, con --lado: ante un obstaculo al frente se corre de lado (sigue mirando la pareja);
+#               si el costado esta ocupado o ya se corrio 45 cm sin despejar, gira como en MIEDO
 #   BUSCAR    = gira en su lugar para recuperar una referencia visual
 #   CONOS     = va al centro de la pareja que ve la camara y la cruza. En modo ruta, de cerca corrige la estima
 #               (rumbo y posicion) con donde el croquis dice que esta la pareja (seccion 8 del enunciado)
 #   ACOPLAR   = se centra (w) y se acerca (vx) al ArUco (27 nov: sin vy, plan B)
+#               30 nov: con un obstaculo antes de la pared del ArUco, ESQUIVAR o MIEDO (antes iba derecho)
+#   CENTRAR   = 30 nov, con --centrar: alineado a 0.65 m, mide con la asimetria del ArUco si esta corrido del eje;
+#               si lo esta, gira hasta quedar perpendicular a la pared y se corre de lado hasta el eje -> ARRIMAR
 #   ARRIMAR   = 28 nov: alineado a 0.65 m sigue derecho hasta que lo frenan los IR (o recorre D_ARRIMAR_M) -> LLEGO
 #   LLEGO     = quieto
-# En ACOPLAR no se entra a MIEDO, y en CONOS solo si el obstaculo esta antes de la pareja: los conos y
-# la pared de la base tambien salen en la matriz. Ahi guia la camara y los IR de la Teensy quedan de seguridad.
+# En ARRIMAR no se entra a MIEDO, y en CONOS y ACOPLAR (30 nov) solo si el obstaculo esta antes de la pareja
+# o de la pared: los conos y la pared de la base tambien salen en la matriz. Ahi guia la camara y los IR de la Teensy quedan de seguridad.
 #
 # Entra por el USB de la IdeaBoard: la matriz (#matriz) y las velocidades medidas de la Teensy (telemetria 2).
 # Sale: "vx,vy,w" (mm/s, mm/s, grados/s); la IdeaBoard se lo pasa a la Teensy.
@@ -33,6 +40,7 @@
 #         (por VNC), no por SSH. En la presentacion se corre sin --ver.
 # 27 nov: con --seguir --parejas N va de pareja en pareja (N = parejas del recorrido; si no se pone, 5).
 # --seguir --salida normal|lluvia: puerta frontal y primer desvio a la derecha|izquierda.
+#   28 nov: si en T_ESPERAR_PUERTA_S no ve la puerta frontal, arranca igual (como --seguir) hasta cruzar la primera.
 # Se detiene con Ctrl+C, con el boton de la Teensy o si se cae el SSH. Siempre termina mandando 0,0,0.
 # Guarda un registro .csv y fotos de cada cambio de estado en la carpeta registros/.
 
@@ -45,9 +53,10 @@ import signal
 import sys
 import time
 
+import comportamientos
 from comportamientos import (calcularEstimulos, deambular, miedo, elegirSentidoMiedo,
                              D_MIEDO_ENTRA_CM, D_MIEDO_SALE_CM, T_MIN_ESTADO_S, T_MIEDO_MAX_S)
-from parejas import buscarPareja, candidatas, posicion
+from parejas import buscarPareja, candidatas, posicion, X_CAM_M, SEP_PAREJA_M
 
 T_CICLO = 0.1           # s, 10 ciclos por segundo
 
@@ -76,6 +85,39 @@ R_LLEGADA_M = 0.20      # a esta distancia del punto (o si ya lo paso) se da por
 K_RUMBO = 1.0           # grados/s de giro por cada grado de error hacia el punto
 W_DESTINO_MAX = 40      # grados/s
 W_MAX = 45              # grados/s, limite total
+# 30 nov: --lado (David): ante un obstaculo, primero correrse de lado en vez de girar (la camara no pierde la pareja)
+V_LADO = 100            # mm/s de lado (Teensy 30nov_lado_b: de 80 a 120 va parejo)
+D_LADO_LIBRE_CM = 30    # el costado tiene que estar libre al menos esto (los Sharp de los lados ven hasta 35 cm)
+D_LADO_MIN_M = 0.15     # se corre al menos esto antes de volver a avanzar
+D_LADO_MAX_M = 0.45     # si ya se corrio esto y el frente sigue tapado, gira como siempre (MIEDO)
+T_LADO_MAX_S = 6.0
+ANG_LADO_OBJETIVO = 10  # grados: con el objetivo mas de lado que esto, se corre hacia ese lado
+T_PASAR_LADO_S = 0.8    # despues de correrse, en CONOS sigue derecho esto antes de volver a apuntar (sim: 0 s 18/20 y 12 roces de cono; 0.8 s 19/20 y 7; 1.5 s 20/20 y 19)
+# 30 nov (David, --alinear): en la puerta del F3-03 llego inclinado y las ruedas tocaron los conos
+D_ALINEAR_M = 1.3       # se alinea con la pareja a esta distancia o menos
+ANG_ALINEAR = 15        # grados entre el frente y la perpendicular a la linea de los conos para alinearse
+T_MIRAR_ALINEAR_S = 0.8 # quieto, promedia la pareja este tiempo (la linea entre conos sale con ruido)
+TOL_GIRO_ALINEAR = 3    # grados
+TOL_LADO_ALINEAR_M = 0.0   # 30 nov: era 0.04 (se detenia 4 cm antes del eje, siempre del mismo lado): ahora hasta pasarlo
+# 30 nov (David, --corregir): alineada, quieto mira los conos con la camara y se corre al centro de la pareja
+T_VERIFICAR_S = 0.5     # mira quieto este tiempo
+SEP_CONOS_M = 0.66      # separacion medida en el F3-03 (centro a centro)
+D_CORREGIR_MIN_M = 0.03 # corrido menos que esto: no corrige
+D_CORREGIR_MAX_M = 0.30 # como mucho se corre esto por vez
+N_CORREGIR = 2          # veces que corrige como maximo (despues de cada una vuelve a mirar)
+# 30 nov (--centrar): prueba_aruco.py en el F3-03 a ~0.7 m. Con esquinas a subpixel, asim - ASIM_CERO ~ K_ASIM_M * sen(beta) / d,
+# beta = angulo entre el frente y la perpendicular a la pared (+ = el robot esta a la izquierda del eje). K medido 0.056-0.074
+ASIM_CERO = -0.0013     # asim con el robot centrado y de frente
+K_ASIM_M = 0.064
+T_MIRAR_CENTRAR_S = 0.8 # quieto, promedia la asimetria
+D_CENTRAR_MIN_M = 0.05  # corrido menos que esto: arrima como antes
+TOL_LADO_CENTRAR_M = 0.03
+D_OBST_CENTRAR_M = 0.6  # algo que no es la pared a menos de esto: no se corre de lado (a la derecha del ArUco hay una cerca)
+T_CENTRAR_MAX_S = 12.0
+T_ALINEAR_MAX_S = 20.0  # 30 nov: era 12, luego 15; en la puerta (+45 grados, ~0.95 m de lado) se acabo a los 15 s
+D_CAJA_ALINEAR_M = 0.8  # 30 nov (David): algo que no es cono a menos de esto: no se corre de lado (no ve los costados)
+R_CONO_ALINEAR_M = 0.25 # un punto de la matriz a menos de esto de un cono de la pareja es el cono
+D_PREVIA_ALINEAR_M = 0.8  # con caja cerca va a este punto del eje antes de la pareja, avanzando y girando
 T_SIN_DESTINO_S = 2.0   # al salir de MIEDO avanza como en la Tarea 8 antes de volver a apuntar al punto
 D_PROGRESO_M = 0.10     # reduccion minima de distancia estimada al objetivo
 T_SIN_PROGRESO_S = 8.0  # incluye margen para girar hacia un objetivo que quedo atras
@@ -99,6 +141,8 @@ D_VER_ARUCO_M = 4.0     # 28 nov: era 3.0; en el F3-03 lo vio a 3.2-3.5 m y lo i
 T_PERDIDA_ARUCO_S = 4.0 # 28 nov: si lo pierde, gira hacia donde lo vio antes de rendirse (era 3.0)
 W_VOLVER_ARUCO = 20     # 28 nov: grados/s al volver hacia el ArUco (a 45 se paso de largo y no lo vio)
 ANG_GIRAR_ARUCO = 12    # 28 nov: con el ArUco mas de lado que esto, primero gira sin avanzar
+T_HUECO_ARUCO_S = 0.3   # 30 nov: si falta en una o dos fotos sigue con el ultimo comando (parando, las ruedas
+                        # tardan ~0.7 s en volver a arrancar: en la casa avanzo a ~60 mm/s en vez de 100)
 D_ACOPLE_M = 0.65       # distancia final camara-ArUco. 27 nov: era 0.30; en el F3-03 mas cerca de ~0.58 m el ArUco se sale por arriba de la imagen
 K_AR_VX = 300           # mm/s por metro de error
 V_AR_MAX = 100          # mm/s
@@ -107,7 +151,7 @@ W_AR_MAX = 20           # grados/s
 D_LATERAL_M = 0.8       # de cerca la perspectiva ya se nota: ahi se corrige de lado
 K_AR_VY = 2000          # mm/s por unidad de asimetria
 VY_AR_MAX = 0           # mm/s. 27 nov plan B: de lado no arranca (era 60)
-SIGNO_VY = 1            # +1 si vy positivo mueve el robot a la izquierda (CONFIRMAR con 0,50,0)
+SIGNO_VY = 1            # +1 si vy positivo mueve el robot a la izquierda (30 nov: confirmado con prueba_lado.py)
 TOL_D_M, TOL_ANG, TOL_ASIM = 0.03, 3.0, 1.0   # 27 nov plan B: sin vy no se corrige la asimetria (era 0.01)
 N_ALINEADO = 5          # ciclos seguidos alineado para darlo por acoplado
 # 28 nov: ARRIMAR. Despues de alinearse a 0.65 m sigue derecho hasta la pared (de mas cerca el ArUco se sale de
@@ -120,6 +164,8 @@ D_SEGUIR_M = 4.5        # parejas mas lejos solo se recuerdan (hacia donde estan
 TOL_MISMA_M = 1.0       # en CONOS, una pareja a menos de esto de la que va siguiendo es la misma
 MARGEN_CERCA_M = 0.3    # 28 nov: en IR_HACIA_PAREJA tambien sirve una pareja hasta esto mas lejos que la recordada
 R_CRUZADA_M = 0.8       # conos a menos de esto del centro de una pareja ya cruzada no cuentan
+D_CRUCE_RECORDADO_M = 2.0  # 30 nov: pareja perdida en CONOS a menos de esto: al llegar a su zona cuenta como
+                        # cruzada (en la casa no la conto y despues volvio hacia uno de sus conos)
 W_BUSCAR = 45           # grados/s, girando en su lugar. 28 nov: era 30 (David: los giros duraban mucho)
 T_MIRAR_S = 0.4         # 28 nov: girando seguido la imagen sale movida y casi no arma parejas (F3-03):
 PASO_BUSCAR_DEG = 30    # mira quieto T_MIRAR_S y gira este angulo (medido con la estima), y repite.
@@ -129,7 +175,23 @@ GIROS = {"izq": 1, "der": -1}   # 28 nov: --giros izq,der,...: hacia donde busca
 # 28 nov: mapa aproximado del F3-03 saliendo de la puerta (--mapa lab), con la estima de las corridas del 28 nov.
 # x adelante desde el inicio, y a la izquierda. Solo guia: hacia donde buscar y avanzar; la camara decide.
 # 28 nov: promedio de las corridas de 17:39 y 17:53 (antes pareja 3 en (8.6, 2.9) y base en (11.9, 1.4))
-MAPAS = {"lab": {"parejas": [(1.6, 0.0), (4.7, 3.1), (8.6, 3.9)], "base": (12.15, 3.25)}}
+# 28 nov: "pista" = recorrido completo sin lluvia, PROVISIONAL: arranca ~2.3 m antes de la pareja de la rampa,
+# mirandola. Pasillo segun el croquis (pareja 2 a la derecha, despues la puerta a la izquierda) y el laboratorio
+# con lo medido (mapa lab corrido a la puerta del croquis). Corregir con el registro de la primera corrida.
+MAPAS = {"lab": {"parejas": [(1.6, 0.0), (4.7, 3.1), (8.6, 3.9)], "base": (12.15, 3.25)},
+         # 30 nov: pista corregida con la corrida de 15:19 (arranque ~3.1 m antes de la pareja de la rampa, mirandola);
+         # la pareja 4 sale del mapa lab (en la corrida una caja tapaba un cono). Antes: (2.4, 0), (2.8, -4.2),
+         # (4.3, -6.5), (7.4, -3.4), (11.3, -2.6) y base (14.8, -3.25)
+         "pista": {"parejas": [(3.05, -0.23), (3.86, -5.03), (5.39, -7.02), (8.49, -3.92), (12.40, -3.28)],
+                   "base": (16.04, -3.83)}}
+# 28 nov: lluvia (la rampa no tiene techo). Desde la pareja 2 el recorrido es el de "pista", asi que el mapa se
+# cuelga de la pareja 2 (ancla, indice 1) donde de verdad se cruzo; antes de cruzarla no hay mapa (solo --giros).
+# giro = cuanto esta girado el arranque respecto al mapa pista: A = pasillo largo frente a la rampa (arranca
+# mirando hacia la rampa, 180), B = pasillo a la izquierda de la rampa, en linea con la pareja 2 (90).
+for _nombre, _giro in (("lluviaA", 180.0), ("lluviaB", 90.0)):
+    MAPAS[_nombre] = dict(MAPAS["pista"], ancla=1, giro=_giro)
+TOL_LEJANA_MAPA_M = 2.0 # 28 nov: con --mapa, una pareja lejana (mas de D_SEGUIR_M) solo sirve si esta a menos de esto
+                        # de donde el mapa dice que esta la siguiente (que no se vaya a otra pareja vista de lejos)
 # 28 nov: con un cono solo (sin su pareja) se acerca para ver el otro
 D_CONO_SUELTO_M = 0.6   # se acerca hasta esto antes del cono
 D_CONO_MIN_M = 0.9      # un cono suelto mas cerca que esto no se usa (ya deberia verse la pareja)
@@ -140,6 +202,7 @@ D_PEDAZO_M = 1.0        # avanza este tramo hacia el pedazo y vuelve a mirar
 N_PEDAZOS = 2           # intentos por pareja; despues no hace caso a pedazos hasta cruzar la siguiente
 TOL_MAPA_PEDAZO_M = 1.5 # un cono entero y un pedazo sirven de pareja si el centro queda a menos de esto del mapa
 ANG_FRENTE_SALIDA = 25  # grados desde el frente hasta el centro de la primera puerta
+T_ESPERAR_PUERTA_S = 3.0  # 28 nov: si no ve la puerta frontal en este tiempo, arranca igual (David; regla del minuto)
 ANG_EJE_SALIDA = 35     # desviacion maxima de la primera puerta respecto a la transversal
 MARGEN_LADO_M = 0.20    # ignorar centros casi sobre el eje al elegir el desvio
 EMPATE_PUERTAS_M = 0.20 # diferencia de distancia insuficiente para elegir entre dos puertas
@@ -150,6 +213,17 @@ N_PAREJAS = 5           # parejas del croquis (P1, P3, P5, P6, P7). Despues de l
                         # por una pareja vieja si la estima ya se desvio mucho
 
 MAX_FOTOS = 60
+
+# 30 nov (David, --rapido): en la corrida de 16:10 (235 s) el tiempo se fue en CONOS 133 s, IR_HACIA_PAREJA 35 s,
+# ACOPLAR 30 s y ALINEAR 15 s. La Teensy limita cada rueda a 6 rad/s (180 mm/s hacia adelante).
+# ARRIMAR y los umbrales de MIEDO quedan iguales.
+RAPIDO = {"V_CONOS": 180, "V_CONOS_CERCA": 130, "V_AR_MAX": 150, "K_AR_VX": 450, "W_BUSCAR": 60, "V_LADO": 120}
+V_DEAMBULAR_RAPIDO = 180   # comportamientos.V_MAX_MM_S (EXPLORAR e IR_HACIA_PAREJA), era 150
+
+
+def aplicarRapido():
+    globals().update(RAPIDO)
+    comportamientos.V_MAX_MM_S = V_DEAMBULAR_RAPIDO
 
 
 def limitar(v, maximo):
@@ -188,6 +262,7 @@ class Maquina:
         self.seguir = seguir          # 27 nov: --seguir
         self.salida = salida
         self.ejeSalida = None         # normal a la primera puerta, en el marco del inicio
+        self.sinFrontal = False       # 28 nov: arranco sin ver la puerta frontal; la primera pareja puede estar de lado
         self.nParejas = N_PAREJAS
         self.cruzadas = []            # centros de las parejas ya cruzadas (solo en --seguir)
         self.centro = None            # centro de la pareja que va siguiendo
@@ -202,6 +277,9 @@ class Maquina:
         self.fase, self.tFase, self.thFase = "mirar", 0.0, 0.0   # 28 nov: tramos de BUSCAR
         self.girado, self.inicioBusqueda = 0.0, None
         self.thAruco = 0.0            # 28 nov: rumbo (estima) donde se vio el ArUco por ultima vez
+        self.dAruco = 99.0            # 30 nov: ultima distancia al ArUco (para no esquivar la pared)
+        self.puntoAruco = None        # 30 nov: donde esta el ArUco (estima), para elegir el lado al esquivar
+        self.cmdAcoplar = (0, 0, 0)   # 30 nov: ultimo comando con el ArUco a la vista
         self.estado = "ESPERA"
         self.activacion = "inicio del programa; esperando habilitacion de la Teensy y matriz"
         self.tEntrada = 0.0
@@ -212,6 +290,25 @@ class Maquina:
         self.e = None                 # ultimos estimulos (llega una matriz cada 0.72 s)
         self.arrancado = False
         self.sentidoMiedo = -1
+        self.lado = False             # 30 nov: --lado (ESQUIVAR en vez de MIEDO cuando se puede)
+        self.sentidoLado = 1
+        self.usarAlinear = False      # 30 nov: --alinear
+        self.usarCentrar = False      # 30 nov: --centrar
+        self.centrado = False         # 30 nov: ya se centro frente al ArUco (una vez por ACOPLAR)
+        self.faseCentrar, self.tFaseCentrar, self.vistasCentrar, self.puntosCentrar = "mirar", 0.0, [], []
+        self.arucoGlobal, self.ejePared = None, None
+        self.alineada = False         # 30 nov: ya se alineo con la pareja que sigue (una vez por pareja)
+        self.conPedazo = False        # 30 nov: la pareja que sigue se vio como cono entero y pedazo
+        self.cruceAlineado = False    # 30 nov: se alineo con la pareja: cruza por el eje sin volver a apuntar
+        self.usarCorregir = False     # 30 nov: --corregir
+        self.conosVistos = []         # 30 nov: conos de la ultima foto (los pone main), para --corregir
+        self.verVistos, self.nCorregir, self.avisoAlinear, self.signoLado = [], 0, "", 1
+        self.ultimoSentido = 0        # 30 nov: hacia donde se corrio por ultima vez (+1 izquierda, -1 derecha, 0 no se corrio)
+        self.corrInicio, self.corrDir, self.corrMeta = (0.0, 0.0), (0.0, 1.0), 0.0
+        self.faseAlinear, self.tFaseAlinear, self.vistasAlinear, self.ejeAlinear = "mirar", 0.0, [], None
+        self.puntosAlinear, self.previaAlinear = [], None   # 30 nov: lo que vio la matriz y el punto del eje
+        self.inicioLado = (0.0, 0.0)
+        self.tSalidaLado = -100.0
         self.tSalidaMiedo = -100.0
         self.objetivoCruce = None     # punto un poco despues del centro de la pareja
         self.dirCruce = (1.0, 0.0)    # direccion en que la cruza
@@ -245,6 +342,47 @@ class Maquina:
             self.distReferencia = distancia
             self.tProgreso = t
         return t - self.tProgreso >= T_SIN_PROGRESO_S
+
+    def esquivarOMiedo(self, t, e, aviso):
+        """30 nov: con --lado y el costado libre, ESQUIVAR (de lado); si no, MIEDO como siempre."""
+        sentido = self.ladoParaEsquivar(e) if self.lado else None
+        if sentido is None:
+            self.sentidoMiedo = elegirSentidoMiedo(e)
+            self.cambiar("MIEDO", t, aviso)
+            return
+        self.sentidoLado = sentido
+        self.inicioLado = (self.estima.x, self.estima.y)
+        self.cambiar("ESQUIVAR", t, aviso + (": se corre a la izquierda" if sentido > 0 else ": se corre a la derecha"))
+
+    def ladoParaEsquivar(self, e):
+        """30 nov: +1 izquierda, -1 derecha, o None si los dos costados estan ocupados.
+        Primero el lado del objetivo si esta claramente de un lado; si no, el mas libre (como MIEDO)."""
+        libre = {1: e.cercaIzq >= D_LADO_LIBRE_CM, -1: e.cercaDer >= D_LADO_LIBRE_CM}
+        objetivo = {"CONOS": self.centro, "ACOPLAR": self.puntoAruco}.get(self.estado, self.otra)
+        preferido = elegirSentidoMiedo(e)
+        if objetivo is not None and abs(self.errorRumbo(*objetivo)) > ANG_LADO_OBJETIVO:
+            preferido = 1 if self.errorRumbo(*objetivo) > 0 else -1
+        for s in (preferido, -preferido):
+            if libre[s]:
+                return s
+        return None
+
+    def revisarEsquivar(self, t, eNuevo):
+        corrido = self.distA(self.inicioLado)
+        if eNuevo is not None:
+            cerca = eNuevo.cercaIzq if self.sentidoLado > 0 else eNuevo.cercaDer
+            if cerca < D_LADO_LIBRE_CM:                 # se tapo el costado: girar como siempre
+                self.sentidoMiedo = elegirSentidoMiedo(eNuevo)
+                self.cambiar("MIEDO", t, f"costado ocupado a {cerca:.0f} cm al correrse")
+                return
+            if eNuevo.distFrente > D_MIEDO_SALE_CM and corrido >= D_LADO_MIN_M:
+                self.tSalidaMiedo = self.tSalidaLado = t   # avanza derecho un rato antes de volver a apuntar
+                self.retomarAvance(t, f"frente libre ({eNuevo.distFrente:.0f} cm) tras correrse {corrido:.2f} m")
+                return
+        if corrido >= D_LADO_MAX_M or t - self.tEntrada > T_LADO_MAX_S:
+            if self.e is not None:
+                self.sentidoMiedo = elegirSentidoMiedo(self.e)
+            self.cambiar("MIEDO", t, f"se corrio {corrido:.2f} m y el frente sigue tapado")
 
     def revisarSalidaMiedo(self, t, eNuevo):
         tEst = t - self.tEntrada
@@ -345,7 +483,7 @@ class Maquina:
             if self.estado == "ARRIMAR":        # 28 nov: lo frenaron los IR frente a la pared: ya llego
                 self.cambiar("LLEGO", t, "parqueado: la Teensy freno (IR) frente a la pared")
                 return 0, 0, 0
-            if self.estado == "CONOS":
+            if self.estado in ("CONOS", "ALINEAR"):
                 self.otra = self.centro         # --seguir: al volver, buscarla de ese lado
             if self.estado not in ("ESPERA", "LLEGO"):
                 self.cambiar("ESPERA", t, "Teensy detenida")
@@ -360,6 +498,8 @@ class Maquina:
                 self.punto = 0
                 self.arrancado = True
             self.retomarAvance(t, "Teensy habilitada y matriz disponible")
+        if self.estado == "CENTRAR":            # 30 nov: --centrar
+            return self.centrar(t, aruco, eNuevo)
         if self.estado == "ARRIMAR":            # 28 nov: igual en los dos modos
             return self.arrimar(t, aruco)
         if self.seguir:
@@ -449,12 +589,15 @@ class Maquina:
 
     def acoplar(self, t, aruco):
         if aruco is None:
+            if t - self.tVisto <= T_HUECO_ARUCO_S + 0.01:   # 30 nov: falto en una foto: sigue igual
+                return self.cmdAcoplar
             # 28 nov: gira solo hasta el rumbo donde lo vio y ahi espera quieto (girando la imagen sale movida)
             err = normalizar(self.thAruco - self.estima.th)
             if abs(err) > ANG_GIRAR_ARUCO / 2:
                 return 0, 0, (1 if err > 0 else -1) * W_VOLVER_ARUCO
             return 0, 0, 0                      # quieto mientras lo vuelve a ver
         self.thAruco = self.estima.th + aruco["ang"]
+        self.puntoAruco = self.estima.aGlobal(*posicion(aruco["d"], aruco["ang"]))
         errD = aruco["d"] - D_ACOPLE_M
         vx = max(-V_AR_MAX / 2, min(V_AR_MAX, K_AR_VX * errD))
         if abs(aruco["ang"]) > ANG_GIRAR_ARUCO:
@@ -467,9 +610,13 @@ class Maquina:
         self.nAlineado = self.nAlineado + 1 if alineado else 0
         if self.nAlineado >= N_ALINEADO:
             self.inicioArrimar = (self.estima.x, self.estima.y)   # 28 nov: antes aqui era LLEGO
+            if self.usarCentrar and not self.centrado:            # 30 nov: primero ver si esta centrado
+                self.entrarCentrar(t, aruco)
+                return 0, 0, 0
             self.cambiar("ARRIMAR", t, f"ArUco alineado {self.nAlineado} ciclos seguidos "
                          f"(d={aruco['d']:.2f} m, ang={aruco['ang']:.1f}, asim={aruco['asim']:.3f}), avanza hasta la pared")
             return 0, 0, 0
+        self.cmdAcoplar = (vx, vy, w)
         return vx, vy, w
 
     def arrimar(self, t, aruco):
@@ -517,7 +664,7 @@ class Maquina:
                 if error >= TOL_MISMA_M:
                     continue
                 prioridad = (error, p["d"])
-            elif not self.cruzadas:
+            elif not self.cruzadas and not self.sinFrontal:
                 if abs(p["ang"]) > ANG_FRENTE_SALIDA or abs(p["linea"] % 180 - 90) > ANG_EJE_SALIDA:
                     continue
                 prioridad = (not p["sobreEje"], p["d"])
@@ -534,7 +681,10 @@ class Maquina:
         return opciones[0][1]
 
     def buscarPuertaSalida(self, t, aviso):
-        if not self.cruzadas:
+        if not self.cruzadas and self.sinFrontal:
+            # 28 nov: ya arranco sin puerta frontal: sigue como --seguir hasta cruzar la primera
+            self.cambiar("IR_HACIA_PAREJA" if self.otra is not None else "EXPLORAR", t, f"{aviso}, salida {self.salida}")
+        elif not self.cruzadas:
             self.cambiar("ESPERAR_PUERTA", t, f"{aviso}, salida {self.salida}: esperar puerta frontal")
         else:
             self.sentidoBuscar = -1 if self.salida == "normal" else 1
@@ -548,6 +698,8 @@ class Maquina:
         self.centro = self.estima.aGlobal(pareja["x"], pareja["y"])
         self.objetivoCruce = self.puntoDeCruce(pareja)
         self.dPareja = pareja["d"]
+        self.conPedazo = bool(pareja.get("conPedazo"))
+        self.cruceAlineado = False
         self.tVisto = t
         self.otra = None
         self.yendoACono = None
@@ -567,7 +719,212 @@ class Maquina:
         if self.mapa is None:
             return None
         k = len(self.cruzadas)
-        return self.mapa["parejas"][k] if k < min(len(self.mapa["parejas"]), self.nParejas) else self.mapa["base"]
+        return self.enMarco(self.mapa["parejas"][k] if k < min(len(self.mapa["parejas"]), self.nParejas) else self.mapa["base"])
+
+    def enMarco(self, p):
+        """28 nov: punto del mapa en el marco de la estima. Con ancla (lluvia) el mapa se pone sobre la pareja
+        ancla donde de verdad se cruzo, girado mapa["giro"] grados; antes de cruzarla devuelve None."""
+        a = self.mapa.get("ancla")
+        if a is None:
+            return p
+        if len(self.cruzadas) <= a:
+            return None
+        g = math.radians(self.mapa["giro"])
+        dx, dy = p[0] - self.mapa["parejas"][a][0], p[1] - self.mapa["parejas"][a][1]
+        cx, cy = self.cruzadas[a]
+        return cx + math.cos(g) * dx - math.sin(g) * dy, cy + math.sin(g) * dx + math.cos(g) * dy
+
+    def ejePareja(self, pareja):
+        """30 nov: grados (marco del robot) de la perpendicular a la linea de los conos, hacia adelante."""
+        phi = normalizar(pareja["linea"] + 90)
+        return normalizar(phi + 180) if abs(phi) > 90 else phi
+
+    def entrarAlinear(self, t, pareja):
+        self.alineada = True                    # una vez por pareja
+        self.faseAlinear, self.tFaseAlinear, self.vistasAlinear, self.ejeAlinear = "mirar", t, [], None
+        self.ultimoSentido = 0
+        self.puntosAlinear, self.previaAlinear = [], None
+        self.cambiar("ALINEAR", t, f"pareja {len(self.cruzadas) + 1} a {pareja['d']:.2f} m y "
+                     f"{self.ejePareja(pareja):+.0f} grados de la perpendicular: se detiene a alinearse")
+
+    def ladoEje(self):
+        """m del robot al eje de la pareja (+ = el robot esta a la izquierda del eje)."""
+        a = math.radians(self.ejeAlinear)
+        return -(self.estima.x - self.centro[0]) * math.sin(a) + (self.estima.y - self.centro[1]) * math.cos(a)
+
+    def cajaCerca(self):
+        # 30 nov (David): algo de la matriz que no es un cono de la pareja, a menos de D_CAJA_ALINEAR_M del robot
+        a = math.radians(self.ejeAlinear)
+        ux, uy = -math.sin(a), math.cos(a)      # direccion de la linea entre los conos
+        r = SEP_PAREJA_M / 2
+        conos = [(self.centro[0] + s * r * ux, self.centro[1] + s * r * uy) for s in (1, -1)]
+        for p in self.puntosAlinear:
+            if self.distA(p) < D_CAJA_ALINEAR_M and all(math.dist(p, c) > R_CONO_ALINEAR_M for c in conos):
+                return p
+        return None
+
+    def alinear(self, t, pareja, eNuevo=None):
+        """30 nov (David): quieto promedia la pareja, gira hasta quedar perpendicular a la linea de los conos,
+        se corre de lado hasta el eje (la estima mide cuanto) y vuelve a CONOS para cruzar derecho."""
+        if t - self.tEntrada > T_ALINEAR_MAX_S and self.faseAlinear not in ("verificar", "corregir"):
+            return self.salirAlinear(t, "tardo demasiado alineandose: cruza como venia")
+        if self.faseAlinear in ("verificar", "corregir"):
+            return self.verificarConCamara(t)
+        if self.faseAlinear == "mirar":
+            if eNuevo is not None:                # 30 nov: lo que ve la matriz alrededor (cm desde el centro)
+                for ang, d in eNuevo.puntos:
+                    r = math.radians(ang)
+                    self.puntosAlinear.append(self.estima.aGlobal(d / 100 * math.sin(r), -d / 100 * math.cos(r)))
+            if pareja is not None and not pareja.get("conPedazo"):
+                self.vistasAlinear.append((self.estima.aGlobal(pareja["x"], pareja["y"]),
+                                           math.radians(self.estima.th + self.ejePareja(pareja))))
+            if t - self.tFaseAlinear < T_MIRAR_ALINEAR_S:
+                return 0, 0, 0
+            if not self.vistasAlinear:
+                return self.salirAlinear(t, "quieto no vio la pareja entera: cruza como venia")
+            n = len(self.vistasAlinear)
+            self.centro = (sum(v[0][0] for v in self.vistasAlinear) / n, sum(v[0][1] for v in self.vistasAlinear) / n)
+            self.ejeAlinear = math.degrees(math.atan2(sum(math.sin(v[1]) for v in self.vistasAlinear),
+                                                      sum(math.cos(v[1]) for v in self.vistasAlinear)))
+            if abs(normalizar(self.ejeAlinear - self.estima.th)) <= ANG_ALINEAR and abs(self.ladoEje()) < 0.10:
+                return self.terminarAlinear(t, f"quieto se ve casi de frente ({n} cuadros): cruza")
+            caja = self.cajaCerca()
+            if caja is not None:                  # 30 nov: no correrse de lado: ir al eje avanzando y girando
+                a = math.radians(self.ejeAlinear)
+                u = (math.cos(a), math.sin(a))
+                antes = (self.centro[0] - self.estima.x) * u[0] + (self.centro[1] - self.estima.y) * u[1]
+                if antes - D_PREVIA_ALINEAR_M < 0.15:
+                    return self.salirAlinear(t, f"caja a {self.distA(caja):.2f} m y muy cerca de la pareja: cruza como venia")
+                self.previaAlinear = (self.centro[0] - D_PREVIA_ALINEAR_M * u[0], self.centro[1] - D_PREVIA_ALINEAR_M * u[1])
+                self.activacion = f"caja a {self.distA(caja):.2f} m: va al eje avanzando y girando, sin correrse de lado"
+                self.avisos.append(f"ALINEAR | {self.activacion}")
+                self.faseAlinear, self.tFaseAlinear = "ir", t
+            else:
+                self.faseAlinear, self.tFaseAlinear = "girar", t
+        if self.faseAlinear == "ir":
+            if eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM:
+                return self.salirAlinear(t, f"obstaculo a {eNuevo.distFrente:.0f} cm yendo al eje: sigue en CONOS")
+            dist = self.distA(self.previaAlinear)
+            if dist > 0.10:
+                err = self.errorRumbo(*self.previaAlinear)
+                if abs(err) > 20:                 # muy de lado: primero gira en su lugar
+                    return 0, 0, (1 if err > 0 else -1) * max(10.0, min(W_AR_MAX, 1.5 * abs(err)))
+                vx = min(V_ARRIMAR, 300 * dist) * math.cos(math.radians(err))
+                return vx, 0, limitar(1.5 * err, W_AR_MAX)
+            self.faseAlinear, self.tFaseAlinear = "girar", t
+        if self.faseAlinear == "girar":
+            err = normalizar(self.ejeAlinear - self.estima.th)
+            if abs(err) > TOL_GIRO_ALINEAR:
+                return 0, 0, (1 if err > 0 else -1) * max(10.0, min(W_AR_MAX, 1.5 * abs(err)))
+            if self.previaAlinear is not None:    # 30 nov: llego al eje avanzando: ya no se corre de lado
+                return self.terminarAlinear(t, f"alineada avanzando y girando, a {self.ladoEje() * 100:+.0f} cm del eje")
+            self.faseAlinear, self.tFaseAlinear = "lado", t
+            self.signoLado = 1 if self.ladoEje() > 0 else -1
+        e = self.ladoEje()
+        if e * self.signoLado <= TOL_LADO_ALINEAR_M:     # 30 nov: hasta llegar al eje o pasarlo un poco
+            return self.terminarAlinear(t, f"alineada: de frente a la pareja, a {e * 100:+.0f} cm del eje")
+        sentido = -self.signoLado               # +1 = correrse a la izquierda
+        self.ultimoSentido = sentido
+        if self.e is not None and (self.e.cercaIzq if sentido > 0 else self.e.cercaDer) < D_LADO_LIBRE_CM:
+            return self.salirAlinear(t, f"costado ocupado: cruza a {e * 100:+.0f} cm del eje")
+        w = limitar(K_AR_W * normalizar(self.ejeAlinear - self.estima.th), W_AR_MAX)   # mantener el rumbo
+        return 0, sentido * SIGNO_VY * V_LADO, w
+
+    def terminarAlinear(self, t, aviso):
+        # alineada: con --corregir primero confirma con la camara; si no, a cruzar
+        if not self.usarCorregir:
+            return self.salirAlinear(t, aviso, True)
+        self.avisoAlinear, self.nCorregir, self.verVistos = aviso, 0, []
+        self.faseAlinear, self.tFaseAlinear = "verificar", t
+        return 0, 0, 0
+
+    def centroVisto(self):
+        # 30 nov: centro de la pareja segun la camara (m a la izquierda del robot) y que vio: dos conos o uno.
+        # Con un cono solo, el centro queda a SEP_CONOS_M / 2 de el; se elige el lado que deja el centro mas
+        # cerca de donde lo estimo ALINEAR (en la puerta del F3-03 se veia solo el cono izquierdo).
+        a = math.radians(self.estima.th)
+        dx, dy = self.centro[0] - self.estima.x, self.centro[1] - self.estima.y
+        yEsperado = -dx * math.sin(a) + dy * math.cos(a)
+        pares, solos = [], []
+        for cuadro in self.verVistos:
+            pts = [p for p in cuadro if 0.3 < p[0] < 2.0 and abs(p[1]) < 1.0]
+            centros = [(p[1] + q[1]) / 2 for i, p in enumerate(pts) for q in pts[i + 1:]
+                       if abs(math.dist(p, q) - SEP_CONOS_M) < 0.25]
+            if centros:
+                pares.append(min(centros, key=lambda c: abs(c - yEsperado)))
+            elif pts:
+                solos.append(min(pts, key=lambda p: p[0])[1])   # el cono mas cercano
+        if len(pares) >= 2:
+            return sorted(pares)[len(pares) // 2], "los dos conos"
+        if len(solos) >= 2:
+            yc = sorted(solos)[len(solos) // 2]
+            opciones = (yc - SEP_CONOS_M / 2, yc + SEP_CONOS_M / 2)
+            # de lado se queda corto (patina): el centro esta hacia donde se venia corriendo (sim: un cono justo
+            # enfrente quedaba a la misma distancia de las dos opciones y a veces se corria al lado equivocado)
+            if self.ultimoSentido:
+                opciones = [c for c in opciones if c * self.ultimoSentido > -D_CORREGIR_MIN_M] or opciones
+            return min(opciones, key=lambda c: abs(c - yEsperado)), "un cono"
+        return None, ""
+
+    def verificarConCamara(self, t):
+        # 30 nov (--corregir): quieto mira T_VERIFICAR_S; si el centro de la pareja no esta enfrente, se corre de lado
+        # esa distancia (medida con la estima) y vuelve a mirar. Como mucho N_CORREGIR veces.
+        if self.faseAlinear == "verificar":
+            self.verVistos.append([posicion(c["d"], c["ang"]) for c in self.conosVistos])
+            if t - self.tFaseAlinear < T_VERIFICAR_S:
+                return 0, 0, 0
+            y, como = self.centroVisto()
+            if y is None:
+                return self.salirAlinear(t, self.avisoAlinear + "; la camara no ve conos para confirmar", True)
+            if abs(y) < D_CORREGIR_MIN_M or self.nCorregir >= N_CORREGIR:
+                return self.salirAlinear(t, self.avisoAlinear + f"; la camara ve {como}: centro a {y * 100:+.0f} cm", True)
+            a = math.radians(self.estima.th)
+            self.corrInicio, self.corrDir = (self.estima.x, self.estima.y), (-math.sin(a), math.cos(a))
+            self.corrMeta = max(-D_CORREGIR_MAX_M, min(D_CORREGIR_MAX_M, y))
+            self.ultimoSentido = 1 if self.corrMeta > 0 else -1
+            self.nCorregir += 1
+            self.activacion = f"la camara ve {como}: centro a {y * 100:+.0f} cm, se corre {self.corrMeta * 100:+.0f} cm"
+            self.avisos.append(f"ALINEAR | {self.activacion}")
+            self.faseAlinear, self.tFaseAlinear = "corregir", t
+        hecho = (self.estima.x - self.corrInicio[0]) * self.corrDir[0] + (self.estima.y - self.corrInicio[1]) * self.corrDir[1]
+        sentido = 1 if self.corrMeta > 0 else -1     # +1 = izquierda
+        if (self.corrMeta - hecho) * sentido <= 0.005:
+            self.faseAlinear, self.tFaseAlinear, self.verVistos = "verificar", t, []
+            return 0, 0, 0
+        if self.e is not None and (self.e.cercaIzq if sentido > 0 else self.e.cercaDer) < D_LADO_LIBRE_CM:
+            return self.salirAlinear(t, self.avisoAlinear + "; costado ocupado al corregir con la camara", True)
+        w = limitar(K_AR_W * normalizar(self.ejeAlinear - self.estima.th), W_AR_MAX)   # mantener el rumbo
+        return 0, sentido * SIGNO_VY * V_LADO, w
+
+    def salirAlinear(self, t, aviso, alineada=False):
+        # 30 nov (16:25): alineada, cruza derecho por el eje; de cerca la camara ve un cono cortado y lo desviaba
+        self.cruceAlineado = alineada and self.ejeAlinear is not None
+        if self.ejeAlinear is not None:         # cruzar por el eje de la pareja
+            a = math.radians(self.ejeAlinear)
+            self.dirCruce = (math.cos(a), math.sin(a))
+            self.objetivoCruce = (self.centro[0] + PASAR_M * self.dirCruce[0], self.centro[1] + PASAR_M * self.dirCruce[1])
+        self.tVisto = t
+        self.cambiar("CONOS", t, aviso)
+        return 0, 0, 0
+
+    def marcarCruzada(self, t, aviso):
+        """Anota la pareja actual (centro) como cruzada y pasa a buscar la siguiente."""
+        self.cruzadas.append(self.centro)
+        self.nPedazos = 0                       # 28 nov: intentos con pedazos de nuevo para la siguiente
+        self.punto = len(self.cruzadas)         # para el registro: P = pareja que sigue
+        self.centro = None
+        self.alineada = False                   # 30 nov: la siguiente se puede alinear
+        self.cruceAlineado = False
+        if self.enSalida():
+            self.buscarPuertaSalida(t, aviso)
+        else:
+            self.entrarBuscar(t, aviso)
+
+    def perdidaDeCerca(self):
+        """30 nov: va hacia la pareja que perdio en CONOS y la habia visto cerca (la posicion es buena)."""
+        # 30 nov (15:19): con cono entero y pedazo el centro puede quedar corrido (~0.6 m en la pareja 4): no cuenta
+        return (self.centro is not None and self.otra == self.centro and self.dPareja <= D_CRUCE_RECORDADO_M
+                and not self.conPedazo)
 
     def entrarBuscar(self, t, aviso):
         # 28 nov: hacia donde gira, en orden: --giros, donde vio otra pareja, el mapa, y si no, a la izquierda
@@ -591,7 +948,8 @@ class Maquina:
 
     def conoSuelto(self, conos):
         """28 nov: el cono mas cercano que no es de una pareja cruzada ni uno ya visitado (cuando no hay pareja)."""
-        if not self.seguir or self.enSalida() or len(self.cruzadas) >= self.nParejas:
+        antesDeLaPrimera = self.sinFrontal and not self.cruzadas    # 28 nov: tambien antes de la primera puerta
+        if not self.seguir or (self.enSalida() and not antesDeLaPrimera) or len(self.cruzadas) >= self.nParejas:
             return None
         mejor = None
         for c in conos:
@@ -619,7 +977,7 @@ class Maquina:
         k = len(self.cruzadas)
         if self.mapa is None or not self.seguir or self.enSalida() or k >= min(len(self.mapa["parejas"]), self.nParejas):
             return None
-        return self.mapa["parejas"][k]
+        return self.enMarco(self.mapa["parejas"][k])
 
     def parejaConPedazo(self, conos, pedazos):
         """28 nov: un cono entero y un pedazo al lado (se supone a la misma distancia) como pareja,
@@ -675,12 +1033,95 @@ class Maquina:
             return 0, 0, 0
         return 0, 0, self.sentidoBuscar * W_BUSCAR
 
+    def ladoDe(self, punto, eje):
+        # m del robot a la recta que pasa por punto con direccion eje (grados); + = el robot esta a la izquierda
+        a = math.radians(eje)
+        return -(self.estima.x - punto[0]) * math.sin(a) + (self.estima.y - punto[1]) * math.cos(a)
+
+    def entrarCentrar(self, t, aruco):
+        self.centrado = True
+        self.faseCentrar, self.tFaseCentrar, self.vistasCentrar, self.puntosCentrar = "mirar", t, [], []
+        self.cambiar("CENTRAR", t, f"ArUco alineado a {aruco['d']:.2f} m: quieto mide si esta centrado")
+
+    def irArrimar(self, t, aviso):
+        self.inicioArrimar = (self.estima.x, self.estima.y)
+        self.cambiar("ARRIMAR", t, aviso + ", avanza hasta la pared")
+        return 0, 0, 0
+
+    def obstaculoAlCentrar(self):
+        # algo de la matriz a menos de D_OBST_CENTRAR_M que no es la pared del ArUco (la pared queda a ~0 por el eje)
+        a = math.radians(self.ejePared)
+        for p in self.puntosCentrar:
+            hastaPared = (p[0] - self.arucoGlobal[0]) * math.cos(a) + (p[1] - self.arucoGlobal[1]) * math.sin(a)
+            if hastaPared < -0.20 and self.distA(p) < D_OBST_CENTRAR_M:
+                return p
+        return None
+
+    def centrar(self, t, aruco, eNuevo):
+        # 30 nov (David, --centrar): quieto promedia la asimetria del ArUco; si esta corrido del eje, gira hasta quedar
+        # perpendicular a la pared y se corre de lado hasta el eje (la estima mide cuanto). Nunca pasa del eje.
+        if t - self.tEntrada > T_CENTRAR_MAX_S:
+            return self.irArrimar(t, "tardo demasiado centrandose")
+        if self.faseCentrar == "mirar":
+            if eNuevo is not None:
+                for ang, d in eNuevo.puntos:
+                    r = math.radians(ang)
+                    self.puntosCentrar.append(self.estima.aGlobal(d / 100 * math.sin(r), -d / 100 * math.cos(r)))
+            if aruco is not None:
+                self.vistasCentrar.append((aruco["asim"], aruco["d"], aruco["ang"]))
+            if t - self.tFaseCentrar < T_MIRAR_CENTRAR_S:
+                return 0, 0, 0
+            n = len(self.vistasCentrar)
+            if n < 3:
+                return self.irArrimar(t, f"quieto vio el ArUco en {n} fotos: no se centra")
+            asim = sum(v[0] for v in self.vistasCentrar) / n
+            d = sum(v[1] for v in self.vistasCentrar) / n
+            ang = sum(v[2] for v in self.vistasCentrar) / n
+            s = max(-0.7, min(0.7, (asim - ASIM_CERO) * d / K_ASIM_M))
+            beta = math.degrees(math.asin(s))
+            self.ejePared = normalizar(self.estima.th + beta)
+            a = math.radians(self.estima.th + ang)
+            self.arucoGlobal = (self.estima.x + (d + X_CAM_M) * math.cos(a), self.estima.y + (d + X_CAM_M) * math.sin(a))
+            e = self.ladoDe(self.arucoGlobal, self.ejePared)
+            if abs(e) < D_CENTRAR_MIN_M:
+                return self.irArrimar(t, f"centrado ({e * 100:+.0f} cm del eje, {beta:+.0f} grados, asim {asim:+.4f})")
+            obst = self.obstaculoAlCentrar()
+            if obst is not None:
+                return self.irArrimar(t, f"{e * 100:+.0f} cm del eje pero hay algo a {self.distA(obst):.2f} m: no se corre")
+            self.activacion = f"{e * 100:+.0f} cm del eje y {beta:+.0f} grados (asim {asim:+.4f}): gira y se corre al centro"
+            self.avisos.append(f"CENTRAR | {self.activacion}")
+            self.faseCentrar, self.tFaseCentrar = "girar", t
+        if self.faseCentrar == "girar":
+            err = normalizar(self.ejePared - self.estima.th)
+            if abs(err) > TOL_GIRO_ALINEAR:
+                return 0, 0, (1 if err > 0 else -1) * max(10.0, min(W_AR_MAX, 1.5 * abs(err)))
+            self.faseCentrar, self.tFaseCentrar = "lado", t
+        e = self.ladoDe(self.arucoGlobal, self.ejePared)
+        if abs(e) <= TOL_LADO_CENTRAR_M:
+            return self.irArrimar(t, f"centrado frente al ArUco ({e * 100:+.0f} cm del eje)")
+        sentido = -1 if e > 0 else 1            # +1 = correrse a la izquierda
+        if self.e is not None and (self.e.cercaIzq if sentido > 0 else self.e.cercaDer) < D_LADO_LIBRE_CM:
+            return self.irArrimar(t, f"costado ocupado a {e * 100:+.0f} cm del eje")
+        w = limitar(K_AR_W * normalizar(self.ejePared - self.estima.th), W_AR_MAX)   # mantener el rumbo
+        return 0, sentido * SIGNO_VY * V_LADO, w
+
     def entrarAcoplar(self, t, aruco):
         self.nAlineado = 0
+        self.centrado = False
         self.yendoAPedazo = False
         self.thAruco = self.estima.th + aruco["ang"]
+        self.dAruco = aruco["d"]
+        self.puntoAruco = self.estima.aGlobal(*posicion(aruco["d"], aruco["ang"]))
+        self.cmdAcoplar = (0, 0, 0)
         self.tVisto = t
         self.cambiar("ACOPLAR", t, f"ArUco {aruco['id']} a {aruco['d']:.2f} m")
+
+    def parejaAntesDelAruco(self, aruco):
+        """30 nov (casa): yendo a una pareja que falta cruzar, si esta mas cerca que el ArUco, primero la pareja.
+        Una caja tapaba la base de un cono, perdio la pareja y se fue al ArUco sin cruzarla."""
+        return (self.estado == "IR_HACIA_PAREJA" and self.otra is not None
+                and len(self.cruzadas) < self.nParejas
+                and self.distA(self.otra) < aruco["d"] + X_CAM_M)
 
     def pasoSeguir(self, t, eNuevo, pareja, aruco, cono=None, pedazo=None):
         tEst = t - self.tEntrada
@@ -691,9 +1132,18 @@ class Maquina:
         lejana = None                                   # 28 nov: distancia de una pareja vista pero lejos
         if pareja is not None:
             g = self.estima.aGlobal(pareja["x"], pareja["y"])
-            if self.estado == "CONOS":
+            if self.estado in ("CONOS", "ALINEAR"):
                 if math.hypot(g[0] - self.centro[0], g[1] - self.centro[1]) < TOL_MISMA_M:
-                    self.centro = g                     # la misma: se actualiza
+                    # 30 nov (16:25): ya alineada, o de cerca con un cono cortado (cono entero y pedazo), la vista
+                    # solo dice que la sigue viendo: no cambia el centro ni el objetivo ni hacia donde apunta
+                    if self.estado == "CONOS" and (self.cruceAlineado or
+                                                  (pareja.get("conPedazo") and pareja["d"] < D_COMPROMISO_M)):
+                        self.tVisto = t
+                        self.dPareja = min(self.dPareja, pareja["d"])
+                        pareja = None
+                    elif not (self.estado == "ALINEAR" and pareja.get("conPedazo")):
+                        # 1 dic: en ALINEAR, cono y pedazo (girando) daba el centro ~17 cm corrido: no se usa
+                        self.centro = g                 # la misma: se actualiza
                 else:
                     self.otra = g                       # es la siguiente: se recuerda hacia donde esta
                     pareja = None
@@ -706,7 +1156,8 @@ class Maquina:
                 if pareja["d"] > D_SEGUIR_M or not (misma or masCerca or self.yendoAPedazo):   # 28 nov: pedazo
                     pareja = None
             elif pareja["d"] > D_SEGUIR_M:
-                if self.estado in ("EXPLORAR", "BUSCAR"):
+                objetivo = self.siguienteMapa()         # 28 nov: con --mapa, confirmar que es la siguiente
+                if self.estado in ("EXPLORAR", "BUSCAR") and (objetivo is None or math.dist(g, objetivo) < TOL_LEJANA_MAPA_M):
                     self.otra = g
                     lejana = pareja["d"]
                 pareja = None
@@ -717,19 +1168,24 @@ class Maquina:
                 self.entrarConos(t, pareja)
             elif self.estado == "BUSCAR_SALIDA" and (tEst >= T_VUELTA_S or self.girado >= 360):
                 self.cambiar("ESPERAR_PUERTA", t, f"salida {self.salida}: fin de giro sin puerta confirmada")
+            elif self.estado == "ESPERAR_PUERTA" and not self.cruzadas and tEst >= T_ESPERAR_PUERTA_S:
+                self.sinFrontal = True          # 28 nov (David): no ve la puerta de frente: arranca igual
+                self.cambiar("EXPLORAR", t, f"{tEst:.0f} s sin ver la puerta frontal: arranca igual y busca la primera pareja")
         elif self.estado in ("EXPLORAR", "IR_HACIA_PAREJA"):
             if eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM and tEst >= T_MIN_ESTADO_S:
-                self.sentidoMiedo = elegirSentidoMiedo(eNuevo)
-                self.cambiar("MIEDO", t, f"frente a {eNuevo.distFrente:.0f} cm")
+                self.esquivarOMiedo(t, eNuevo, f"frente a {eNuevo.distFrente:.0f} cm")
             elif pareja is not None:
                 self.entrarConos(t, pareja)
-            elif aruco is not None:
+            elif aruco is not None and not self.parejaAntesDelAruco(aruco):   # 30 nov: primero la pareja que falta
                 self.entrarAcoplar(t, aruco)
             elif self.estado == "IR_HACIA_PAREJA" and self.yendoAPedazo and cono is not None:
                 self.irHaciaCono(t, cono)                # 28 nov: yendo al pedazo ya ve un cono entero
             elif self.estado == "IR_HACIA_PAREJA":
                 distancia = self.distA(self.otra)
-                if distancia < R_LLEGADA_M:
+                if distancia < R_LLEGADA_M and self.perdidaDeCerca():
+                    self.marcarCruzada(t, f"zona de la pareja {len(self.cruzadas) + 1} alcanzada ({distancia:.2f} m), "
+                                          f"la habia visto a {self.dPareja:.2f} m: cuenta como cruzada")
+                elif distancia < R_LLEGADA_M:
                     self.entrarBuscar(t, f"zona de la pareja alcanzada ({distancia:.2f} m) sin confirmacion")
                 elif self.sinProgreso(t, distancia):
                     self.entrarBuscar(t, f"{T_SIN_PROGRESO_S:g} s sin progreso estimado hacia la pareja")
@@ -756,33 +1212,31 @@ class Maquina:
                 self.cambiar("EXPLORAR", t, "fin de busqueda sin referencia dentro del alcance")
         elif self.estado == "MIEDO":
             self.revisarSalidaMiedo(t, eNuevo)
+        elif self.estado == "ESQUIVAR":
+            self.revisarEsquivar(t, eNuevo)
         elif self.estado == "CONOS":
             if pareja is not None:
                 self.tVisto = t
                 self.dPareja = pareja["d"]
+                self.conPedazo = bool(pareja.get("conPedazo"))
                 self.objetivoCruce = self.puntoDeCruce(pareja)
             dPuerta = max(0.0, self.distA(self.objetivoCruce) - PASAR_M)
-            if (eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM and tEst >= T_MIN_ESTADO_S
+            if (self.usarAlinear and not self.alineada and pareja is not None and not self.conPedazo
+                    and pareja["d"] <= D_ALINEAR_M and abs(self.ejePareja(pareja)) > ANG_ALINEAR
+                    and not self.enSalida()):
+                self.entrarAlinear(t, pareja)          # 30 nov: llega muy inclinado: primero alinearse
+            elif (eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM and tEst >= T_MIN_ESTADO_S
                     and dPuerta * 100 > eNuevo.distFrente + 30):
                 self.otra = self.centro                 # despues de esquivar, volver a buscarla
-                self.sentidoMiedo = elegirSentidoMiedo(eNuevo)
-                self.cambiar("MIEDO", t, f"obstaculo a {eNuevo.distFrente:.0f} cm antes de la pareja")
-            elif t - self.tVisto > T_PERDIDA_S and self.dPareja > D_COMPROMISO_M:
+                self.esquivarOMiedo(t, eNuevo, f"obstaculo a {eNuevo.distFrente:.0f} cm antes de la pareja")
+            elif t - self.tVisto > T_PERDIDA_S and self.dPareja > D_COMPROMISO_M and not self.cruceAlineado:
                 self.otra = self.centro
                 if self.enSalida():
                     self.buscarPuertaSalida(t, "pareja perdida")
                 else:
                     self.cambiar("IR_HACIA_PAREJA", t, "pareja perdida, volver a su ultima posicion")
             elif self.cruzo():
-                self.cruzadas.append(self.centro)
-                self.nPedazos = 0                       # 28 nov: intentos con pedazos de nuevo para la siguiente
-                self.punto = len(self.cruzadas)         # para el registro: P = pareja que sigue
-                aviso = f"cruzo pareja {len(self.cruzadas)}"
-                self.centro = None
-                if self.enSalida():
-                    self.buscarPuertaSalida(t, aviso)
-                else:
-                    self.entrarBuscar(t, aviso)
+                self.marcarCruzada(t, f"cruzo pareja {len(self.cruzadas) + 1}")
             elif self.enSalida() and pareja is None and self.dPareja <= D_COMPROMISO_M:
                 # Aun si la estima se congela, acotar el avance cuando los conos salen del encuadre.
                 tiempoCruce = (self.dPareja + PASAR_M) * 1000 / V_CONOS_CERCA
@@ -791,7 +1245,15 @@ class Maquina:
         elif self.estado == "ACOPLAR":
             if aruco is not None:
                 self.tVisto = t
-            elif t - self.tVisto > T_PERDIDA_ARUCO_S:
+                self.dAruco = aruco["d"]
+            # 30 nov (casa): un obstaculo ANTES de la pared del ArUco (no la pared): esquivar como en CONOS.
+            # Antes ACOPLAR no miraba obstaculos y fue derecho contra las cajas (lo freno el IR).
+            dPared = (self.dAruco + X_CAM_M) * 100     # cm del centro del robot a la pared
+            # Sin esperar T_MIN_ESTADO_S: al entrar desde BUSCAR la caja ya puede estar cerca (sim: 1 choque en 20 -> 0)
+            if (eNuevo is not None and eNuevo.distFrente < D_MIEDO_ENTRA_CM
+                    and dPared > eNuevo.distFrente + 30):
+                self.esquivarOMiedo(t, eNuevo, f"obstaculo a {eNuevo.distFrente:.0f} cm antes del ArUco")
+            elif aruco is None and t - self.tVisto > T_PERDIDA_ARUCO_S:
                 self.retomarAvance(t, "se perdio el ArUco")
 
         # ---------- acciones ----------
@@ -809,11 +1271,17 @@ class Maquina:
         if self.estado == "MIEDO":
             vx, w = miedo(self.sentidoMiedo)
             return vx, 0, w
+        if self.estado == "ALINEAR":
+            return self.alinear(t, pareja, eNuevo)
+        if self.estado == "ESQUIVAR":                   # 30 nov: de lado, sin avanzar ni girar
+            return 0, self.sentidoLado * SIGNO_VY * V_LADO, 0
         if self.estado == "CONOS":
             if self.enSalida() and pareja is None and self.dPareja > D_COMPROMISO_M:
                 return 0, 0, 0
             err = pareja["ang"] if pareja is not None else self.errorRumbo(*self.objetivoCruce)
             v = V_CONOS if self.dPareja > 1.0 else V_CONOS_CERCA
+            if t - self.tSalidaLado < T_PASAR_LADO_S:  # 30 nov: recien se corrio de lado: pasar la caja derecho
+                return v, 0, 0
             return v * max(0.0, math.cos(math.radians(err))), 0, limitar(K_CONOS * err, W_DESTINO_MAX)
         if self.estado == "ACOPLAR":
             return self.acoplar(t, aruco)
@@ -981,12 +1449,22 @@ def main():
     parser.add_argument("--seco", action="store_true", help="probar sin mover los motores")
     parser.add_argument("--ver", action="store_true", help="mostrar la camara en el escritorio")
     parser.add_argument("--giros", help="28 nov: lado de busqueda despues de cada pareja, ej. izq,der,der")
-    parser.add_argument("--mapa", choices=tuple(MAPAS), help="28 nov: mapa aproximado como guia (lab)")
+    parser.add_argument("--rapido", action="store_true",
+                        help="30 nov: velocidades mas altas (CONOS 180, ACOPLAR 150, BUSCAR 60 grados/s, de lado 120)")
+    parser.add_argument("--corregir", action="store_true",
+                        help="30 nov: con --alinear, antes de cruzar confirma con la camara y se corre al centro de la pareja")
+    parser.add_argument("--centrar", action="store_true",
+                        help="30 nov: frente al ArUco, correrse de lado hasta su eje antes de arrimar (Teensy 30nov_lado_b)")
+    parser.add_argument("--alinear", action="store_true",
+                        help="30 nov: si llega inclinado a una pareja, girar y correrse de lado hasta su eje (Teensy 30nov_lado_b)")
+    parser.add_argument("--lado", action="store_true",
+                        help="30 nov: ante un obstaculo correrse de lado (necesita la Teensy 30nov_lado_b)")
+    parser.add_argument("--mapa", choices=tuple(MAPAS), help="28 nov: mapa aproximado como guia (lab o pista)")
     args = parser.parse_args()
     if args.salida and (not args.seguir or args.parejas < 1):
         parser.error("--salida requiere --seguir y al menos una pareja")
-    if (args.giros or args.mapa) and not args.seguir:
-        parser.error("--giros y --mapa son para --seguir")
+    if (args.giros or args.mapa or args.lado) and not args.seguir:
+        parser.error("--giros, --mapa y --lado son para --seguir")
     giros = args.giros.split(",") if args.giros else []
     if any(g not in GIROS for g in giros):
         parser.error("--giros: usar izq o der separados por comas, ej. izq,der,der")
@@ -1009,6 +1487,15 @@ def main():
     maq = Maquina(seguir=args.seguir, salida=args.salida)
     maq.nParejas = args.parejas
     maq.giros = [GIROS[g] for g in giros]
+    maq.lado = args.lado
+    maq.usarAlinear = args.alinear
+    maq.usarCentrar = args.centrar
+    maq.usarCorregir = args.corregir
+    if args.lado:
+        print("LADO: ante un obstaculo se corre de lado si el costado esta libre (Teensy 30nov_lado_b)")
+    if args.rapido:
+        aplicarRapido()
+        print(f"RAPIDO: {RAPIDO}, avanzar {V_DEAMBULAR_RAPIDO} mm/s")
     maq.mapa = MAPAS[args.mapa] if args.mapa else None
     reg = Registro()
     if seco:
@@ -1021,6 +1508,8 @@ def main():
             print(f"GIROS despues de cada pareja: {', '.join(giros)}")
         if maq.mapa:
             print(f"MAPA {args.mapa} (solo como guia): parejas {maq.mapa['parejas']}, base {maq.mapa['base']}")
+            if "ancla" in maq.mapa:
+                print(f"  lluvia: el mapa empieza a contar al cruzar la pareja {maq.mapa['ancla'] + 1} (antes solo --giros)")
     try:
         enlace.iniciar()
         print("Listo. Presionar el boton de la Teensy para arrancar.")
@@ -1046,6 +1535,7 @@ def main():
             mascara = vision.mascaraConos(img)
             pedazos = []
             conos = vision.buscarConos(img, mascara, pedazos)
+            maq.conosVistos = conos             # 30 nov: --corregir
             pareja = maq.elegirPareja(conos)
             if pareja is None and maq.seguir:
                 pareja = maq.parejaConPedazo(conos, pedazos)   # 28 nov: un cono entero y un pedazo, si el mapa coincide

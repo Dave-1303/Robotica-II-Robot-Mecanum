@@ -31,8 +31,9 @@ ID_BASE = 1                              # 27 nov: era None (cualquiera)
 TAM_ARUCO_M = 0.10                       # lado del cuadro negro, 10 x 10 cm (27 nov: era 0.15). Borde de abajo a 14.5 cm del piso
 
 kernel = np.ones((3, 3), np.uint8)   # 25 nov: con 5x5 se borraba la punta del cono a 2.5 m (5-7 px de ancho)
-detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(DICCIONARIO),
-                                   cv2.aruco.DetectorParameters())
+_parametros = cv2.aruco.DetectorParameters()
+_parametros.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX   # 30 nov: esquinas a subpixel; con esquinas
+detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(DICCIONARIO), _parametros)  # enteras asim sale a saltos
 
 
 class Camara:

@@ -38,6 +38,9 @@ class Estimulos:
         self.distFrente = LIBRE_CM      # cm libres hacia adelante dentro de la franja del camino
         self.libreIzq = 0.0             # suma de distancias libres de cada mitad (para desempatar MIEDO)
         self.libreDer = 0.0
+        self.cercaIzq = LIBRE_CM        # 30 nov: lo mas cerca en los costados (135-180 izq, 0-45 der), para --lado
+        self.cercaDer = LIBRE_CM
+        self.puntos = []                # 30 nov: (angulo, cm) de todo lo que se vio, para ALINEAR
 
 
 def calcularEstimulos(matriz):
@@ -50,6 +53,11 @@ def calcularEstimulos(matriz):
             e.libreDer += dLim
         if d >= LIBRE_CM:
             continue
+        e.puntos.append((ang, d))
+        if ang >= 135:
+            e.cercaIzq = min(e.cercaIzq, d)
+        elif ang <= 45:
+            e.cercaDer = min(e.cercaDer, d)
 
         # el punto en cm hacia el costado y hacia adelante; solo cuenta si cae en la franja
         rad = math.radians(ang)

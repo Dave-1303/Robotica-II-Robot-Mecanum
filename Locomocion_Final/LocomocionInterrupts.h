@@ -325,6 +325,9 @@ inline void procesarLinea(char* linea) {
       unsigned(POLARIDAD_IR_CONFIRMADA));
   } else if (strcmp(linea, "ESTADO?") == 0) {
     describirEstado(respuesta, TX_TAM);
+  } else if (strcmp(linea, "VERSION?") == 0) {
+    // 30 nov: para confirmar que programa quedo grabado (cambiar el texto en cada hex nuevo)
+    snprintf(respuesta, TX_TAM, "VERSION,30nov_lado_b\n");
   } else if (strcmp(linea, "t") == 0 || strcmp(linea, "T") == 0) {
     // Agregado 5 oct: telemetria 0 nada, 1 ruedas, 2 robot, 3 registro completo.
     modoTelemetria = uint8_t((modoTelemetria + 1) % 4);
