@@ -161,7 +161,7 @@ python3 navegacion.py --seguir --parejas 5 --giros der,izq,izq,der,der --mapa pi
 python3 navegacion.py --seguir --parejas 1 --alinear --corregir --ver
 ```
 
-Necesita la Teensy con `30nov_lado_b`. Antes de correr, revisar que la Pi tenga la versión final: `md5sum navegacion.py parejas.py` tiene que dar `75e5f5e7` y `968fba76`.
+Necesita la Teensy con `30nov_lado_b`. Antes de correr, revisar que la Pi tenga la versión final: `md5sum navegacion.py parejas.py` tiene que dar `99eebd01` y `968fba76`.
 
 **Registros (1 dic, noche):** cada corrida guarda su propia carpeta, `registros/nav_AAAAMMDD_HHMMSS/`, con el CSV, las fotos y `nav_AAAAMMDD_HHMMSS_terminal.txt`. Ese archivo es una copia de todo lo que sale en la terminal, con el comando en la primera línea; si el programa se cae, también guarda el error. Solo cambiaron las líneas 1409–1411 y 1417 de `navegacion.py`, y se agregó la clase `Salida` al final, así que los números de línea de los documentos siguen iguales. Los registros viejos se ordenan con `python3 ordenar_registros.py --mover` (sin `--mover` solo muestra lo que haría).
 

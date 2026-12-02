@@ -1,7 +1,7 @@
 # 4. Visión: conos, parejas y ArUco
 
 **Capítulo 4 del documento MT9005-PF-MC · Revisión 1 · 1 dic 2026**
-Archivos de código: `Navegacion/vision.py` (md5 `9ec51b30`) y `Navegacion/parejas.py` (md5 `968fba76`). La elección de la pareja está en `Navegacion/navegacion.py` (md5 `75e5f5e7`).
+Archivos de código: `Navegacion/vision.py` (md5 `9ec51b30`) y `Navegacion/parejas.py` (md5 `968fba76`). La elección de la pareja está en `Navegacion/navegacion.py` (md5 `99eebd01`).
 
 ## 4.1 Objetivo
 

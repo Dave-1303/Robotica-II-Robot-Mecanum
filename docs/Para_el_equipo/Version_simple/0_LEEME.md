@@ -12,7 +12,7 @@ Los números de línea son de la versión final del 1 dic, la que está en el re
 
 | Archivo | md5 (inicio) |
 |---|---|
-| `Navegacion/navegacion.py` | `75e5f5e7` (1 dic) |
+| `Navegacion/navegacion.py` | `99eebd01` (2 dic) |
 | `Navegacion/vision.py` | `9ec51b30` |
 | `Navegacion/parejas.py` | `968fba76` |
 | `Navegacion/comportamientos.py` | `dc873cae` |

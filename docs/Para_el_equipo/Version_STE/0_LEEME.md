@@ -103,7 +103,7 @@ Los ejemplos son de `Navegacion/navegacion.py`. El número es la línea.
 
 | Archivo | md5 (inicio) |
 |---|---|
-| `Navegacion/navegacion.py` | `75e5f5e7` |
+| `Navegacion/navegacion.py` | `99eebd01` |
 | `Navegacion/vision.py` | `9ec51b30` |
 | `Navegacion/parejas.py` | `968fba76` |
 | `Navegacion/comportamientos.py` | `dc873cae` |
@@ -120,3 +120,4 @@ Los ejemplos son de `Navegacion/navegacion.py`. El número es la línea.
 | 2 | 1 dic 2026 | Capítulos 2 a 5, con el mismo formato. |
 | 3 | 1 dic 2026 | `navegacion.py` nuevo (`de3254b9`): una carpeta por corrida y la copia de la terminal. Los números de línea no cambian. |
 | 4 | 1 dic 2026 | `navegacion.py` `75e5f5e7` y `parejas.py` `968fba76`: `--corregir` usa la separación medida de los conos (50 o 66 cm). Los números de línea no cambian. |
+| 5 | 2 dic 2026 | `navegacion.py` `99eebd01`: al salir arma el informe en PDF de la corrida (`informe_corrida.py`). Las líneas nuevas van al final del archivo; los números de línea no cambian. |

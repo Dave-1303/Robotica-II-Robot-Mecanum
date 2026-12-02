@@ -1,7 +1,7 @@
 # 1. Sistema y ciclo principal (Raspberry Pi)
 
 **Capítulo 1 del documento MT9005-PF-MC · Revisión 1 · 1 dic 2026**
-Archivo de código: `Navegacion/navegacion.py` (md5 `75e5f5e7`).
+Archivo de código: `Navegacion/navegacion.py` (md5 `99eebd01`).
 
 > **NOTA:** Lea la sección 0.6 del [capítulo 0](0_LEEME.md) (términos de Python) antes de este capítulo.
 

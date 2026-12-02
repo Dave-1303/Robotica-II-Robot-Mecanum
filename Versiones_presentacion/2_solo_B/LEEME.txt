@@ -7,9 +7,12 @@ Que tiene, respecto a la version 1:
  3. En ALINEAR, una vista de "un cono entero y un pedazo" no cambia el centro.
  4. B: --corregir usa la separacion medida de los conos (50 o 66 cm), no 66 cm fija.
  5. Registros: una carpeta por corrida con el CSV, las fotos y la copia de la terminal.
+ 6. 2 dic: al salir (Ctrl+C) arma el informe en PDF de la corrida en su carpeta
+    (necesita informe_corrida.py y croquis_F3-03.png, que tambien estan aqui). Solo lineas al final.
 Mismos numeros de linea que los manuales (Para_el_equipo/Version_simple y Version_STE).
 
-md5 (inicio): navegacion.py 75e5f5e7 | parejas.py 968fba76 | vision.py 9ec51b30 | comportamientos.py dc873cae
+md5 (inicio): navegacion.py 99eebd01 | parejas.py 968fba76 | vision.py 9ec51b30 | comportamientos.py dc873cae
+     informe_corrida.py 0775508d | croquis_F3-03.png 9bc1da52
 Teensy: 30nov_lado_b.
 
 Comando de la presentacion:

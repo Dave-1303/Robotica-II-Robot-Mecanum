@@ -1,7 +1,7 @@
 # 5. La máquina de estados
 
 **Capítulo 5 del documento MT9005-PF-MC · Revisión 1 · 1 dic 2026**
-Archivo de código: `Navegacion/navegacion.py` (md5 `75e5f5e7`), clase `Maquina` (líneas 260–1288).
+Archivo de código: `Navegacion/navegacion.py` (md5 `99eebd01`), clase `Maquina` (líneas 260–1288).
 
 > **NOTA:** Lea los capítulos 1, 3 y 4 antes de este capítulo. La máquina de estados usa la estima (capítulo 1), los estímulos y MIEDO (capítulo 3) y la pareja y el ArUco (capítulo 4).
 

@@ -1656,3 +1656,11 @@ if __name__ == "__main__":
         import traceback
         traceback.print_exc(file=sys.stdout)   # el error tambien queda en la copia
         sys.exit(1)
+    finally:   # 2 dic: al salir arma el informe en PDF de la corrida (informe_corrida.py); si falla, solo avisa
+        try:
+            import informe_corrida
+            informe_corrida.alTerminar()
+        except KeyboardInterrupt:
+            print("Informe saltado (Ctrl+C)")
+        except Exception as e:
+            print("No se pudo hacer el informe:", e)

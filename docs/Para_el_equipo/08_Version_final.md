@@ -6,7 +6,8 @@ La versión final está en el repo (se subió el 1 dic), en el espejo de OneDriv
 
 | Archivo | Dónde corre | md5 (inicio) |
 |---|---|---|
-| `Navegacion/navegacion.py` | Raspberry Pi | `75e5f5e7` (1 dic: registros por corrida y separación medida) |
+| `Navegacion/navegacion.py` | Raspberry Pi | `99eebd01` (1 dic: registros por corrida y separación medida; 2 dic: informe en PDF al terminar) |
+| `Navegacion/informe_corrida.py` y `croquis_F3-03.png` | Raspberry Pi | `0775508d` y `9bc1da52` (2 dic: informe en PDF de la corrida) |
 | `Navegacion/vision.py` | Raspberry Pi | `9ec51b30` |
 | `Navegacion/comportamientos.py` | Raspberry Pi | `dc873cae` |
 | `Navegacion/parejas.py` | Raspberry Pi | `968fba76` (1 dic: devuelve la separación) |
