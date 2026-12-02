@@ -23,7 +23,7 @@ def candidatas(conos):
         x, y = (x1 + x2) / 2, (y1 + y2) / 2
         yield {"x": x, "y": y, "d": math.hypot(x, y), "ang": math.degrees(math.atan2(y, x)),
                "linea": math.degrees(math.atan2(y2 - y1, x2 - x1)),
-               "sobreEje": min(y1, y2) <= 0 <= max(y1, y2)}
+               "sobreEje": min(y1, y2) <= 0 <= max(y1, y2), "sep": separacion}   # 1 dic: sep para --corregir
 
 
 def buscarPareja(conos):

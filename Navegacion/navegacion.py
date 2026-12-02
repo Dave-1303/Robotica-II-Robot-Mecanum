@@ -101,7 +101,7 @@ TOL_GIRO_ALINEAR = 3    # grados
 TOL_LADO_ALINEAR_M = 0.0   # 30 nov: era 0.04 (se detenia 4 cm antes del eje, siempre del mismo lado): ahora hasta pasarlo
 # 30 nov (David, --corregir): alineada, quieto mira los conos con la camara y se corre al centro de la pareja
 T_VERIFICAR_S = 0.5     # mira quieto este tiempo
-SEP_CONOS_M = 0.66      # separacion medida en el F3-03 (centro a centro)
+SEP_CONOS_M = 0.66      # separacion medida en el F3-03 (centro a centro). 1 dic: solo si no trae la medida
 D_CORREGIR_MIN_M = 0.03 # corrido menos que esto: no corrige
 D_CORREGIR_MAX_M = 0.30 # como mucho se corre esto por vez
 N_CORREGIR = 2          # veces que corrige como maximo (despues de cada una vuelve a mirar)
@@ -777,7 +777,7 @@ class Maquina:
                     self.puntosAlinear.append(self.estima.aGlobal(d / 100 * math.sin(r), -d / 100 * math.cos(r)))
             if pareja is not None and not pareja.get("conPedazo"):
                 self.vistasAlinear.append((self.estima.aGlobal(pareja["x"], pareja["y"]),
-                                           math.radians(self.estima.th + self.ejePareja(pareja))))
+                                           math.radians(self.estima.th + self.ejePareja(pareja)), pareja.get("sep", SEP_CONOS_M)))
             if t - self.tFaseAlinear < T_MIRAR_ALINEAR_S:
                 return 0, 0, 0
             if not self.vistasAlinear:
@@ -840,16 +840,16 @@ class Maquina:
 
     def centroVisto(self):
         # 30 nov: centro de la pareja segun la camara (m a la izquierda del robot) y que vio: dos conos o uno.
-        # Con un cono solo, el centro queda a SEP_CONOS_M / 2 de el; se elige el lado que deja el centro mas
-        # cerca de donde lo estimo ALINEAR (en la puerta del F3-03 se veia solo el cono izquierdo).
+        # Con un cono solo, el centro queda a media separacion (1 dic: la medida en ALINEAR); se elige el lado mas
+        # cercano a donde lo estimo ALINEAR (en la puerta del F3-03 se veia solo el cono izquierdo).
         a = math.radians(self.estima.th)
         dx, dy = self.centro[0] - self.estima.x, self.centro[1] - self.estima.y
         yEsperado = -dx * math.sin(a) + dy * math.cos(a)
-        pares, solos = [], []
+        pares, solos, sep = [], [], sum(v[2] for v in self.vistasAlinear) / len(self.vistasAlinear)   # 1 dic
         for cuadro in self.verVistos:
             pts = [p for p in cuadro if 0.3 < p[0] < 2.0 and abs(p[1]) < 1.0]
             centros = [(p[1] + q[1]) / 2 for i, p in enumerate(pts) for q in pts[i + 1:]
-                       if abs(math.dist(p, q) - SEP_CONOS_M) < 0.25]
+                       if abs(math.dist(p, q) - sep) < 0.25]
             if centros:
                 pares.append(min(centros, key=lambda c: abs(c - yEsperado)))
             elif pts:
@@ -858,7 +858,7 @@ class Maquina:
             return sorted(pares)[len(pares) // 2], "los dos conos"
         if len(solos) >= 2:
             yc = sorted(solos)[len(solos) // 2]
-            opciones = (yc - SEP_CONOS_M / 2, yc + SEP_CONOS_M / 2)
+            opciones = (yc - sep / 2, yc + sep / 2)
             # de lado se queda corto (patina): el centro esta hacia donde se venia corriendo (sim: un cono justo
             # enfrente quedaba a la misma distancia de las dos opciones y a veces se corria al lado equivocado)
             if self.ultimoSentido:
@@ -1406,15 +1406,15 @@ class Enlace:
 # ================= REGISTRO =================
 class Registro:
     def __init__(self):
-        carpeta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "registros")
-        os.makedirs(carpeta, exist_ok=True)
-        self.base = os.path.join(carpeta, time.strftime("nav_%Y%m%d_%H%M%S"))
+        nombre = time.strftime("nav_%Y%m%d_%H%M%S")   # 1 dic: una carpeta por corrida
+        self.base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "registros", nombre, nombre)
+        os.makedirs(os.path.dirname(self.base), exist_ok=True)
         self.f = open(self.base + ".csv", "w", newline="")
         self.csv = csv.writer(self.f, lineterminator="\n")
         self.f.write("t,estado,punto,x,y,th,vx,vy,w,dFrente,sIzq,sDer,nConos,parD,parAng,"
                      "arD,arAng,arAsim,ms,aviso,activacion\n")
         self.nFotos = 0
-        print("Registro:", self.base + ".csv")
+        copiarSalida(self.base)         # 1 dic: imprime "Registro: ..." y guarda la terminal en la carpeta
 
     def fila(self, t, maq, cmd, conos, pareja, aruco, ms, aviso):
         e = maq.e
@@ -1609,5 +1609,50 @@ def main():
             pass
 
 
+# ================= 1 dic: COPIA DE LA TERMINAL =================
+class Salida:
+    """Escribe en la terminal y guarda una copia en la carpeta de la corrida.
+    Hasta que Registro abre la copia, lo impreso queda en memoria."""
+    def __init__(self, terminal):
+        self.terminal = terminal
+        self.f = None
+        self.pendiente = []
+
+    def write(self, txt):
+        self.terminal.write(txt)
+        if self.f:
+            self.f.write(txt)
+        else:
+            self.pendiente.append(txt)
+        return len(txt)
+
+    def flush(self):
+        self.terminal.flush()
+        if self.f:
+            self.f.flush()
+
+    def abrir(self, archivo):
+        self.f = open(archivo, "w", encoding="utf-8", buffering=1)   # linea por linea: queda aunque se corte
+        self.f.write("Comando: python3 " + " ".join(sys.argv) + "\n")
+        self.f.write("".join(self.pendiente))
+        self.pendiente = []
+
+    def __getattr__(self, nombre):      # lo demas (encoding, isatty...) es de la terminal
+        return getattr(self.terminal, nombre)
+
+
+def copiarSalida(base):
+    """1 dic: lo que sale en la terminal tambien queda en <base>_terminal.txt."""
+    if isinstance(sys.stdout, Salida):
+        sys.stdout.abrir(base + "_terminal.txt")
+    print("Registro:", base + ".csv")
+
+
 if __name__ == "__main__":
-    main()
+    sys.stdout = Salida(sys.stdout)     # 1 dic: copia de la terminal
+    try:
+        main()
+    except Exception:
+        import traceback
+        traceback.print_exc(file=sys.stdout)   # el error tambien queda en la copia
+        sys.exit(1)

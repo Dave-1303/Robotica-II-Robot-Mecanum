@@ -736,12 +736,14 @@ class CorregirConCamara(unittest.TestCase):
         d = x - nav.X_CAM_M                       # en el formato de vision.buscarConos
         return {"d": d, "ang": math.degrees(math.atan2(y, d))}
 
-    def alinearHastaElEje(self, corregir=True):
+    def alinearHastaElEje(self, corregir=True, sep=None):
         maq = EstadosDeAvance.arrancar(self, seguir=True)
         maq.usarAlinear, maq.usarCorregir, maq.nParejas = True, corregir, 2
         maq.paso(2, None, pareja(1.2), None, True)
         p = pareja(1.0)
         p["linea"] = 120                          # perpendicular a +30 grados
+        if sep is not None:
+            p["sep"] = sep                        # 1 dic: como la da parejas.candidatas
         maq.paso(3, None, p, None, True)
         maq.paso(3.5, None, p, None, True)
         maq.paso(3 + nav.T_MIRAR_ALINEAR_S + 0.1, None, p, None, True)
@@ -815,3 +817,25 @@ class CorregirConCamara(unittest.TestCase):
         self.assertEqual(maq.ultimoSentido, -1)
         self.mirar(maq, [self.cono(0.9, -0.02)], 5)
         self.assertLess(maq.corrMeta, 0)                                        # sigue hacia la derecha
+
+    # 1 dic: el instructivo dice 50 cm entre conos; en el F3-03 se midieron 66 cm. --corregir usa la que mide ALINEAR
+    def test_un_cono_con_conos_a_50_cm(self):
+        maq = self.alinearHastaElEje(sep=0.50)
+        self.ponerEnElEje(maq)
+        maq.paso(5, None, None, None, True)
+        self.mirar(maq, [self.cono(0.83, 0.115)], 5)                         # solo el cono izquierdo
+        self.assertIn("un cono", maq.activacion)
+        self.assertAlmostEqual(maq.corrMeta, 0.115 - 0.25, places=2)          # con 66 cm fijos daba 8 cm de error
+
+    def test_dos_conos_a_70_cm(self):
+        maq = self.alinearHastaElEje(sep=0.70)
+        self.ponerEnElEje(maq)
+        maq.paso(5, None, None, None, True)
+        cmd = self.mirar(maq, [self.cono(1.0, 0.45), self.cono(1.0, -0.25)], 5)   # centro 10 cm a la izquierda
+        self.assertIn("los dos conos", maq.activacion)
+        self.assertAlmostEqual(maq.corrMeta, 0.10, places=2)
+        self.assertEqual(cmd[1], nav.V_LADO * nav.SIGNO_VY)
+
+    def test_la_pareja_trae_su_separacion(self):
+        p = nav.buscarPareja([self.cono(1.2, 0.25), self.cono(1.2, -0.25)])
+        self.assertAlmostEqual(p["sep"], 0.50, places=2)
