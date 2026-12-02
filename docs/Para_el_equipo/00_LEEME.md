@@ -6,6 +6,8 @@
 
 **Para entender el código a fondo:** la carpeta [`Version_STE/`](Version_STE/0_LEEME.md) es un manual en formato STE con los mismos temas: términos, idea general en prosa, código con números de línea y una tabla que explica cada línea.
 
+**Para explicar una corrida real:** [`Corrida_30nov_1701/`](Corrida_30nov_1701/Corrida_30nov_1701.md) sigue paso a paso la última corrida del 30 nov (la de las 17:01), con el mapa del recorrido, las 30 fotos del registro y el motivo de cada cambio de estado.
+
 | # | Archivo | De qué trata | Le interesa sobre todo a |
 |---|---|---|---|
 | 1 | `01_Locomocion_y_baterias.md` | El movimiento, la batería 2S y cómo se logró moverse de lado | todos; Daniel por el control |
