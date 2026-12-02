@@ -179,10 +179,10 @@ En cualquier momento, un obstáculo a menos de 50 cm lleva a MIEDO. Si la Teensy
 1. **Mirar:** quieto 0,8 s, promedia el centro y el eje de la pareja. Usa solo las vistas con los dos conos enteros.
 2. **Girar:** hasta quedar paralelo al eje de la pareja (±3°).
 3. **Lado:** se corre de lado hasta el eje (vx = 0, solo vy). La estima mide cuánto se corrió. Es la ventaja del mecanum.
-4. **Verificar y corregir** (`--corregir`): quieto 0,5 s, mira los conos. Si el centro está a más de 3 cm, se corre otra vez (2 veces como máximo). Usa la separación medida de los conos (50 o 66 cm).
+4. **Verificar y corregir** (`--corregir`): quieto 0,5 s, mira los conos. Si el centro está a 3 cm o más, se corre otra vez (2 veces como máximo). Usa la separación medida de los conos (50 o 66 cm).
 5. **Salir:** vuelve a CONOS con el punto de cruce sobre el eje y cruza recto.
 
-Si al mirar hay una caja a menos de 0,8 m al lado, **no se corre de lado** (de lado no ve los costados): va a un punto del eje 0,8 m antes de la pareja, avanzando y girando.
+Si al mirar hay una caja a menos de 0,8 m al lado, **no se corre de lado** (de lado no ve los costados): va a un punto del eje 0,8 m antes de la pareja, avanzando y girando. El diagrama de estas fases está en la sección 10.
 
 **El final, con el ArUco:**
 
@@ -270,3 +270,31 @@ python3 navegacion.py --seguir --parejas 5 --giros der,izq,izq,der,der --mapa pi
 ```
 
 En la Pi: `navegacion.py` `99eebd01` y `parejas.py` `968fba76`. Si `--corregir` hace algo raro, se quita del comando. Si choca mucho con los conos, se usa la versión 3.
+
+## 10. La máquina de estados con `--corregir`
+
+**Idea general.** `--corregir` no agrega estados. Los estados y las transiciones son los mismos del diagrama de la sección 6: CONOS → ALINEAR → CONOS. Lo nuevo pasa **dentro de ALINEAR**. Antes, el robot se corría de lado hasta donde la estima decía que estaba el eje y cruzaba. Ahora, después de correrse, se queda quieto, mira los conos con la cámara y, si el centro de la pareja no le queda enfrente, se vuelve a correr de lado. Son las fases 4 (verificar) y 5 (corregir) del diagrama.
+
+![Fases de ALINEAR con --corregir](alinear_con_corregir.png)
+
+| | Corrida del 30 nov (sin `--corregir`) | Versión de hoy (con `--corregir`) |
+|---|---|---|
+| Fases de ALINEAR | mirar, girar, lado, salir | mirar, girar, lado, **verificar, corregir**, salir |
+| Hasta dónde se corre de lado | paraba 4 cm antes del eje | hasta llegar al eje o pasarlo |
+| Quién dice que ya está centrado | solo la estima | la estima y después la cámara |
+| Si la cámara ve un solo cono | no se usaba | el centro está a media separación del cono: 25 cm con conos a 50 cm, 33 cm con conos a 66 cm |
+| Cuánto corrige | no corregía | 2 veces como máximo, hasta 30 cm cada vez |
+| Al terminar | vuelve a CONOS y cruza por el eje | igual |
+
+**Cómo encuentra el centro la cámara** (`centroVisto()`, líneas 841–867):
+
+1. Durante los 0,5 s quieto guarda dónde ve los conos en cada foto.
+2. Si en una foto ve dos conos separados como la pareja (±25 cm), el centro es el punto medio entre los dos.
+3. Si solo ve un cono, el centro está a media separación de ese cono, del lado donde ALINEAR esperaba la pareja.
+4. Con varias fotos, toma el valor del medio, para que una foto mala no mueva el centro.
+
+Ejemplo: después de correrse de lado, la cámara solo ve el cono izquierdo, 30 cm a la izquierda del robot. Al mirar, ALINEAR midió una separación de 50 cm, así que el centro puede estar en 30 − 25 = 5 cm o en 30 + 25 = 55 cm. Escoge 5 cm porque es lo más cerca de donde lo esperaba. Como 5 cm es 3 cm o más, se corre 5 cm a la izquierda y vuelve a verificar.
+
+> **NOTA:** Si se quita `--corregir` del comando, ALINEAR funciona como el 30 nov: después de la fase «lado» va directo a «salir» (la línea gris punteada del diagrama).
+
+> **Para decir:** «Los estados no cambian; cambia lo que pasa adentro de ALINEAR». «Con `--corregir`, el robot no confía solo en la estima: se queda quieto, mira con la cámara y, si el centro está a 3 cm o más, se vuelve a correr de lado». «Si solo ve un cono, usa la separación que midió al alinearse».
