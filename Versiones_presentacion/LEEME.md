@@ -5,7 +5,7 @@ Cada carpeta tiene los cuatro archivos de `Navegacion/` que van en la Pi (`naveg
 | Carpeta | Qué es | `navegacion.py` | `parejas.py` | Comando |
 |---|---|---|---|---|
 | `1_30nov_1701_funciono` | La de la corrida del 30 nov, 17:01 (perfecta) | `5b374c3d` | `574ed693` | **Sin** `--corregir` |
-| `2_solo_B_para_manana` | **La de la presentación:** la final del 1 dic + separación medida | `75e5f5e7` | `968fba76` | Con `--corregir` |
+| `2_solo_B` | **La de la presentación:** la final del 1 dic + separación medida | `75e5f5e7` | `968fba76` | Con `--corregir` |
 | `3_todos_los_cambios` | Todo lo del 1 dic en la noche (mirar el camino, retroceder, confirmar con los dos conos) | `5f20d777` | `1b4cec31` | Con `--corregir` |
 
 `vision.py` (`9ec51b30`) y `comportamientos.py` (`dc873cae`) son iguales en las tres.
