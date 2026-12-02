@@ -167,7 +167,7 @@ Necesita la Teensy con `30nov_lado_b`. Antes de correr, revisar que la Pi tenga 
 
 **Separación medida (1 dic, noche):** el instructivo dice 50 cm entre conos y en el F3-03 se midieron 66 cm. `parejas.py` ahora devuelve la separación de cada pareja y ALINEAR guarda la que ve mientras mira quieto; `--corregir` usa esa en lugar de los 66 cm fijos. Con 66 cm fijos y conos a 50 cm, el centro con un solo cono quedaba 8 cm corrido. Los números de línea no cambiaron.
 
-**Versiones (1 dic, noche):** `Proyecto/Versiones_presentacion/` tiene tres carpetas listas para copiar a la Pi: la del 30 nov a las 17:01, la de la presentación (esta) y una con todos los cambios de la noche (mirar el camino antes de moverse, retroceder si no cabe y confirmar con los dos conos). Cada una trae su comando y su md5.
+**Versiones (1 dic, noche):** `Proyecto/Versiones_presentacion/` (en el repo, `Versiones_presentacion/`) tiene tres carpetas listas para copiar a la Pi: la del 30 nov a las 17:01, la de la presentación (esta) y una con todos los cambios de la noche (mirar el camino antes de moverse, retroceder si no cabe y confirmar con los dos conos). Cada una trae su comando y su md5.
 
 ## Pruebas en la PC
 

@@ -1,0 +1,18 @@
+VERSION 3: todos los cambios del 1 dic en la noche (si la version 2 choca mucho o hace falta mas precision).
+Respaldo original: Proyecto/Respaldos/2026-12-01_alinear_cruza_al_final/
+
+Que tiene, ademas de la version 2:
+ 6. --corregir confirma solo con los DOS conos (a distancia parecida); si ve uno o ninguno, retrocede 10 cm
+    y vuelve a mirar (maximo 3 veces).
+ 7. ALINEAR con algo a menos de 0.8 m: antes de moverse gira a mirar el camino al eje. Si esta libre va al eje;
+    si no, cruza como viene si cabe (hasta 35 grados); si no cabe, retrocede 15 cm (maximo 2 veces) y al final
+    cruza igual.
+ 8. Si al correrse de lado se le ocupa el costado, hace lo del punto 7 (antes cruzaba desde donde estaba).
+Simulacion: con cajas, menos toques de cono (50 cm: 7 contra 15; 66 cm: 8 contra 17), pero tarda ~18 s mas
+y con 66 cm llego 35/40 (la version 2: 39/40). Probada en la casa (pasillo); en el aula todavia no.
+Los numeros de linea NO coinciden con los manuales (cambian despues de la linea 120).
+
+md5 (inicio): navegacion.py 5f20d777 | parejas.py 1b4cec31 | vision.py 9ec51b30 | comportamientos.py dc873cae
+Teensy: 30nov_lado_b.
+
+Comando: el mismo de la version 2.

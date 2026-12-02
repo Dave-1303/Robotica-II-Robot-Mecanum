@@ -1,0 +1,11 @@
+VERSION 1: la de la corrida del 30 nov a las 17:01 en el F3-03 (salio perfecta, 220 s).
+Respaldo original: Proyecto/Respaldos/2026-11-30_1701_exito/
+
+md5 (inicio): navegacion.py 5b374c3d | parejas.py 574ed693 | vision.py 9ec51b30 | comportamientos.py dc873cae
+Teensy: 30nov_lado_b (la misma de siempre).
+
+Comando (esta version NO tiene --corregir; si se lo pone, el programa no arranca):
+python3 navegacion.py --seguir --parejas 5 --giros der,izq,izq,der,der --mapa pista --alinear --centrar --rapido
+
+Ojo: guarda los registros sueltos en registros/ (todavia no hace una carpeta por corrida ni copia la terminal).
+Despues de correr: python3 ordenar_registros.py --mover

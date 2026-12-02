@@ -1,0 +1,17 @@
+VERSION 2 (LA DE LA PRESENTACION): la final del 1 dic + B.
+Respaldo original: Proyecto/Respaldos/2026-12-01_solo_B/
+
+Que tiene, respecto a la version 1:
+ 1. ALINEAR se corre hasta pasar el eje (antes paraba 4 cm antes).
+ 2. --corregir: ya alineado, mira quieto con la camara y se corre al centro de la pareja.
+ 3. En ALINEAR, una vista de "un cono entero y un pedazo" no cambia el centro.
+ 4. B: --corregir usa la separacion medida de los conos (50 o 66 cm), no 66 cm fija.
+ 5. Registros: una carpeta por corrida con el CSV, las fotos y la copia de la terminal.
+Mismos numeros de linea que los manuales (Para_el_equipo/Version_simple y Version_STE).
+
+md5 (inicio): navegacion.py 75e5f5e7 | parejas.py 968fba76 | vision.py 9ec51b30 | comportamientos.py dc873cae
+Teensy: 30nov_lado_b.
+
+Comando de la presentacion:
+python3 navegacion.py --seguir --parejas 5 --giros der,izq,izq,der,der --mapa pista --alinear --corregir --centrar --rapido
+Si --corregir hace algo raro: quitarlo del comando (queda casi como la version 1).
