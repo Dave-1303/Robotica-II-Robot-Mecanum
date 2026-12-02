@@ -106,7 +106,8 @@ En cada ciclo:
 
 ## El registro
 
-- Cada ciclo escribe una fila en `registros/nav_AAAAMMDD_HHMMSS.csv` (clase `Registro`, líneas 1407–1435): tiempo, estado, x, y, th, comando, frente, conos, pareja, ArUco y milisegundos del ciclo.
+- Cada corrida tiene su carpeta, `registros/nav_AAAAMMDD_HHMMSS/` (líneas 1409–1411). Ahí van el CSV, las fotos y `_terminal.txt`, una copia de todo lo que sale en la terminal (clase `Salida`, al final del archivo).
+- Cada ciclo escribe una fila en el CSV (clase `Registro`, líneas 1407–1435): tiempo, estado, x, y, th, comando, frente, conos, pareja, ArUco y milisegundos del ciclo.
 - En cada cambio de estado guarda una foto (máximo 60) y anota por qué cambió (`activacion`, en `cambiar()`, líneas 320–326). Eso mismo sale en la terminal.
 
 ## Si el profe pregunta

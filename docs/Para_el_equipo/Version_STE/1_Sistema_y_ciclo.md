@@ -1,7 +1,7 @@
 # 1. Sistema y ciclo principal (Raspberry Pi)
 
 **Capítulo 1 del documento MT9005-PF-MC · Revisión 1 · 1 dic 2026**
-Archivo de código: `Navegacion/navegacion.py` (md5 `eb1044cf`).
+Archivo de código: `Navegacion/navegacion.py` (md5 `75e5f5e7`).
 
 > **NOTA:** Lea la sección 0.6 del [capítulo 0](0_LEEME.md) (términos de Python) antes de este capítulo.
 
@@ -581,7 +581,8 @@ Al final del ciclo, la Pi espera el tiempo que falta para completar 0,1 s. Así 
 | 1596–1597 | Si sobra tiempo, espera. |
 
 - Ejemplo de aviso de cambio de estado: `CONOS <- EXPLORAR | activacion=…`. El estado nuevo está a la izquierda.
-- El registro está en `registros/nav_AAAAMMDD_HHMMSS.csv`. Las líneas 1414–1415 dan las columnas.
+- Cada corrida tiene su carpeta: `registros/nav_AAAAMMDD_HHMMSS/` (líneas 1409–1411). La carpeta tiene el CSV, las fotos y `_terminal.txt`. Las líneas 1414–1415 dan las columnas del CSV.
+- `_terminal.txt` es una copia de todo lo que sale en la terminal, con el comando en la primera línea. La clase `Salida`, al final del archivo, hace la copia.
 - Las líneas 1585–1593 escriben un resumen en la terminal cada 0,5 s.
 - Las líneas 1569–1572 muestran la cámara con `--ver`. La presentación no usa `--ver`.
 

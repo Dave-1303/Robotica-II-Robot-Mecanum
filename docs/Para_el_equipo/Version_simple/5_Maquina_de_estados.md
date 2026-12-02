@@ -199,7 +199,7 @@ Entra con la pareja a 1,3 m o menos y más de 15° entre el frente del robot y l
 1. **Mirar** (líneas 773–790): quieto 0,8 s, promedia el centro y el eje de la pareja, solo con vistas de los dos conos enteros.
 2. **Girar** (líneas 815–822): gira hasta quedar perpendicular a la línea de los conos (±3°).
 3. **De lado** (líneas 823–831): se corre de lado hasta el eje; la estima mide cuánto se corrió (`ladoEje()`, líneas 750–753).
-4. **Verificar con la cámara** (`--corregir`, líneas 869–897): quieto 0,5 s mira los conos. Con los dos, el centro es su punto medio; con uno solo, el centro está a 33 cm de él (`centroVisto()`, líneas 841–867). Si está a más de 3 cm, se corre y vuelve a mirar, como mucho 2 veces.
+4. **Verificar con la cámara** (`--corregir`, líneas 869–897): quieto 0,5 s mira los conos. Con los dos, el centro es su punto medio; con uno solo, el centro está a media separación de él: la que midió al alinearse, 25 cm con conos a 50 cm (`centroVisto()`, líneas 841–867). Si está a más de 3 cm, se corre y vuelve a mirar, como mucho 2 veces.
 5. **Salir** (`salirAlinear()`, líneas 899–908): vuelve a CONOS con el punto de cruce sobre el eje y cruza derecho.
 
 `navegacion.py`, líneas 823–831:

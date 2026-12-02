@@ -1,6 +1,6 @@
 # Manual del código del robot mecanum (formato STE)
 
-**Documento MT9005-PF-MC · Revisión 2 · 1 dic 2026**
+**Documento MT9005-PF-MC · Revisión 4 · 1 dic 2026**
 Proyecto final MT9005 · Grupo: César, Daniel y David
 Redacción: lenguaje técnico simplificado según ASD-STE100, adaptado al español.
 
@@ -103,9 +103,9 @@ Los ejemplos son de `Navegacion/navegacion.py`. El número es la línea.
 
 | Archivo | md5 (inicio) |
 |---|---|
-| `Navegacion/navegacion.py` | `eb1044cf` |
+| `Navegacion/navegacion.py` | `75e5f5e7` |
 | `Navegacion/vision.py` | `9ec51b30` |
-| `Navegacion/parejas.py` | `574ed693` |
+| `Navegacion/parejas.py` | `968fba76` |
 | `Navegacion/comportamientos.py` | `dc873cae` |
 | `Locomocion_Final/Locomocion_Final.ino` | `37892416` (grabado como `30nov_lado_b`) |
 | `Locomocion_Final/LocomocionInterrupts.h` | `a02ae5a1` |
@@ -118,3 +118,5 @@ Los ejemplos son de `Navegacion/navegacion.py`. El número es la línea.
 | 0 | 1 dic 2026 | Emisión inicial: capítulos 0 y 1. |
 | 1 | 1 dic 2026 | Idea general en prosa al inicio de cada sección del capítulo 1. |
 | 2 | 1 dic 2026 | Capítulos 2 a 5, con el mismo formato. |
+| 3 | 1 dic 2026 | `navegacion.py` nuevo (`de3254b9`): una carpeta por corrida y la copia de la terminal. Los números de línea no cambian. |
+| 4 | 1 dic 2026 | `navegacion.py` `75e5f5e7` y `parejas.py` `968fba76`: `--corregir` usa la separación medida de los conos (50 o 66 cm). Los números de línea no cambian. |

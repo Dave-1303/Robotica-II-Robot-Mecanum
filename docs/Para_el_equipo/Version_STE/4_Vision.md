@@ -1,7 +1,7 @@
 # 4. Visión: conos, parejas y ArUco
 
 **Capítulo 4 del documento MT9005-PF-MC · Revisión 1 · 1 dic 2026**
-Archivos de código: `Navegacion/vision.py` (md5 `9ec51b30`) y `Navegacion/parejas.py` (md5 `574ed693`). La elección de la pareja está en `Navegacion/navegacion.py` (md5 `eb1044cf`).
+Archivos de código: `Navegacion/vision.py` (md5 `9ec51b30`) y `Navegacion/parejas.py` (md5 `968fba76`). La elección de la pareja está en `Navegacion/navegacion.py` (md5 `75e5f5e7`).
 
 ## 4.1 Objetivo
 
@@ -257,7 +257,7 @@ Al final, la Pi elige la candidata más cercana. El robot va hacia el centro de 
   23          x, y = (x1 + x2) / 2, (y1 + y2) / 2
   24          yield {"x": x, "y": y, "d": math.hypot(x, y), "ang": math.degrees(math.atan2(y, x)),
   25                 "linea": math.degrees(math.atan2(y2 - y1, x2 - x1)),
-  26                 "sobreEje": min(y1, y2) <= 0 <= max(y1, y2)}
+  26                 "sobreEje": min(y1, y2) <= 0 <= max(y1, y2), "sep": separacion}   # 1 dic: sep para --corregir
   27
   28
   29  def buscarPareja(conos):
@@ -275,7 +275,7 @@ Al final, la Pi elige la candidata más cercana. El robot va hacia el centro de 
 | 23 | El centro de la pareja: el punto medio de los dos conos. |
 | 24 | Guarda el centro, la distancia al centro y el ángulo al centro. |
 | 25 | `linea`: la dirección de la línea entre los dos conos. ALINEAR la usa (capítulo 5). |
-| 26 | `sobreEje`: verdadero si el eje del robot pasa entre los dos conos. |
+| 26 | `sobreEje`: verdadero si el eje del robot pasa entre los dos conos. `sep`: la separación medida (1 dic; `--corregir` la usa). |
 | 30 | Devuelve la candidata más cercana, o `None` si no hay candidatas. |
 
 **Ejemplo.** La Pi ve tres conos:

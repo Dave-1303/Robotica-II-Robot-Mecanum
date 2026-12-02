@@ -1,7 +1,7 @@
 # 3. Percepción: la IdeaBoard, DEAMBULAR y MIEDO
 
 **Capítulo 3 del documento MT9005-PF-MC · Revisión 1 · 1 dic 2026**
-Archivos de código: `Percepcion/Percepcion.ino` (md5 `69de6f04`, IdeaBoard) y `Navegacion/comportamientos.py` (md5 `dc873cae`, Pi). Las transiciones de MIEDO están en `Navegacion/navegacion.py` (md5 `eb1044cf`).
+Archivos de código: `Percepcion/Percepcion.ino` (md5 `69de6f04`, IdeaBoard) y `Navegacion/comportamientos.py` (md5 `dc873cae`, Pi). Las transiciones de MIEDO están en `Navegacion/navegacion.py` (md5 `75e5f5e7`).
 
 > **NOTA:** La primera parte (3.4) es C++ de la IdeaBoard. Los términos de C++ están en la sección 2.2.1. La segunda parte (3.5) es Python de la Pi.
 

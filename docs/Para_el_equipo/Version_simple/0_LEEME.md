@@ -12,9 +12,9 @@ Los números de línea son de la versión final del 1 dic, la que está en el re
 
 | Archivo | md5 (inicio) |
 |---|---|
-| `Navegacion/navegacion.py` | `eb1044cf` (1 dic) |
+| `Navegacion/navegacion.py` | `75e5f5e7` (1 dic) |
 | `Navegacion/vision.py` | `9ec51b30` |
-| `Navegacion/parejas.py` | `574ed693` |
+| `Navegacion/parejas.py` | `968fba76` |
 | `Navegacion/comportamientos.py` | `dc873cae` |
 | `Locomocion_Final/Locomocion_Final.ino` | `37892416` (grabado como `30nov_lado_b`) |
 | `Locomocion_Final/LocomocionInterrupts.h` | `a02ae5a1` |

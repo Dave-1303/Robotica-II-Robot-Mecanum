@@ -89,7 +89,7 @@ Siempre llega a la puerta por la izquierda y se corre hacia la derecha, así que
 
 Con 66 cm entre conos y 26,5 cm de ancho del robot, quedan ~11 cm de margen por lado, así que esos errores juntos alcanzan para tocar un cono.
 
-**`--corregir`** lo resuelve mirando de frente, ya alineado: con los dos conos en la foto, usa el centro de la pareja; con uno solo, pone el centro a 33 cm de él, hacia el lado al que se venía corriendo. Si está a más de 3 cm, se corre esa distancia (máximo 30 cm) y vuelve a mirar, como mucho 2 veces. **No se pudo probar en el F3-03**; se prueba en la casa.
+**`--corregir`** lo resuelve mirando de frente, ya alineado: con los dos conos en la foto, usa el centro de la pareja; con uno solo, pone el centro a media separación de él (desde el 1 dic, la separación que midió al alinearse), hacia el lado al que se venía corriendo. Si está a más de 3 cm, se corre esa distancia (máximo 30 cm) y vuelve a mirar, como mucho 2 veces. **No se pudo probar en el F3-03**; se prueba en la casa.
 
 ### Lo que se encontró el 1 dic en los registros
 
@@ -161,7 +161,13 @@ python3 navegacion.py --seguir --parejas 5 --giros der,izq,izq,der,der --mapa pi
 python3 navegacion.py --seguir --parejas 1 --alinear --corregir --ver
 ```
 
-Necesita la Teensy con `30nov_lado_b`. Antes de correr, revisar que la Pi tenga la versión final: `md5sum navegacion.py` tiene que empezar con `eb1044cf`.
+Necesita la Teensy con `30nov_lado_b`. Antes de correr, revisar que la Pi tenga la versión final: `md5sum navegacion.py parejas.py` tiene que dar `75e5f5e7` y `968fba76`.
+
+**Registros (1 dic, noche):** cada corrida guarda su propia carpeta, `registros/nav_AAAAMMDD_HHMMSS/`, con el CSV, las fotos y `nav_AAAAMMDD_HHMMSS_terminal.txt`. Ese archivo es una copia de todo lo que sale en la terminal, con el comando en la primera línea; si el programa se cae, también guarda el error. Solo cambiaron las líneas 1409–1411 y 1417 de `navegacion.py`, y se agregó la clase `Salida` al final, así que los números de línea de los documentos siguen iguales. Los registros viejos se ordenan con `python3 ordenar_registros.py --mover` (sin `--mover` solo muestra lo que haría).
+
+**Separación medida (1 dic, noche):** el instructivo dice 50 cm entre conos y en el F3-03 se midieron 66 cm. `parejas.py` ahora devuelve la separación de cada pareja y ALINEAR guarda la que ve mientras mira quieto; `--corregir` usa esa en lugar de los 66 cm fijos. Con 66 cm fijos y conos a 50 cm, el centro con un solo cono quedaba 8 cm corrido. Los números de línea no cambiaron.
+
+**Versiones (1 dic, noche):** `Proyecto/Versiones_presentacion/` tiene tres carpetas listas para copiar a la Pi: la del 30 nov a las 17:01, la de la presentación (esta) y una con todos los cambios de la noche (mirar el camino antes de moverse, retroceder si no cabe y confirmar con los dos conos). Cada una trae su comando y su md5.
 
 ## Pruebas en la PC
 

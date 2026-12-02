@@ -1,7 +1,7 @@
 # 5. La máquina de estados
 
 **Capítulo 5 del documento MT9005-PF-MC · Revisión 1 · 1 dic 2026**
-Archivo de código: `Navegacion/navegacion.py` (md5 `eb1044cf`), clase `Maquina` (líneas 260–1288).
+Archivo de código: `Navegacion/navegacion.py` (md5 `75e5f5e7`), clase `Maquina` (líneas 260–1288).
 
 > **NOTA:** Lea los capítulos 1, 3 y 4 antes de este capítulo. La máquina de estados usa la estima (capítulo 1), los estímulos y MIEDO (capítulo 3) y la pareja y el ArUco (capítulo 4).
 
@@ -568,7 +568,7 @@ Ejemplo: el robot está de frente a la pareja. La línea entre los conos está a
  777              self.puntosAlinear.append(self.estima.aGlobal(d / 100 * math.sin(r), -d / 100 * math.cos(r)))
  778      if pareja is not None and not pareja.get("conPedazo"):
  779          self.vistasAlinear.append((self.estima.aGlobal(pareja["x"], pareja["y"]),
- 780                                     math.radians(self.estima.th + self.ejePareja(pareja))))
+ 780                                     math.radians(self.estima.th + self.ejePareja(pareja)), pareja.get("sep", SEP_CONOS_M)))
  781      if t - self.tFaseAlinear < T_MIRAR_ALINEAR_S:
  782          return 0, 0, 0
  783      if not self.vistasAlinear:
@@ -658,7 +658,7 @@ Ejemplo: el eje está a 0° (a = 0) y el robot está 20 cm a la izquierda del ce
 | 877–878 | Si no ve conos, sale y cruza. |
 | 879–880 | Si el centro está a menos de 3 cm, o ya corrigió 2 veces, sale y cruza. |
 
-- `centroVisto()` usa los dos conos si los ve. Con un solo cono, el centro está a 33 cm del cono (la mitad de 0,66 m).
+- `centroVisto()` usa los dos conos si los ve. Con un solo cono, el centro está a media separación del cono. La separación es la que midió ALINEAR mientras miraba quieto: 25 cm con conos a 50 cm, 33 cm con 66 cm.
 - Si el centro está a 3 cm o más, el robot se corre esa distancia de lado, con un máximo de 30 cm. Después vuelve a mirar (líneas 881–897).
 - `salirAlinear()` (líneas 899–908) pone el punto de cruce sobre el eje, 35 cm después del centro, y vuelve a CONOS.
 

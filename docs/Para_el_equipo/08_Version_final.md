@@ -6,10 +6,10 @@ La versión final está en el repo (se subió el 1 dic), en el espejo de OneDriv
 
 | Archivo | Dónde corre | md5 (inicio) |
 |---|---|---|
-| `Navegacion/navegacion.py` | Raspberry Pi | `eb1044cf` (1 dic) |
+| `Navegacion/navegacion.py` | Raspberry Pi | `75e5f5e7` (1 dic: registros por corrida y separación medida) |
 | `Navegacion/vision.py` | Raspberry Pi | `9ec51b30` |
 | `Navegacion/comportamientos.py` | Raspberry Pi | `dc873cae` |
-| `Navegacion/parejas.py` | Raspberry Pi | `574ed693` |
+| `Navegacion/parejas.py` | Raspberry Pi | `968fba76` (1 dic: devuelve la separación) |
 | `Locomocion_Final.ino` (hex `30nov_lado_b`) | Teensy | `dcda2f1f` (hex) |
 | `Percepcion.ino` | IdeaBoard | sin cambios desde el 26 nov |
 
@@ -132,7 +132,7 @@ Si la Teensy se detiene (botón, IR o falla), cualquier estado pasa a ESPERA; al
 1. En CONOS, con la pareja a 1,3 m o menos y más de 15° entre el frente del robot y la perpendicular a la línea de los conos, se detiene 0,8 s a promediar la pareja.
 2. Gira hasta quedar perpendicular a la línea de los conos. Girando, la cámara suele ver «un cono entero y un pedazo»; esa vista ya no cambia el centro que promedió, porque lo corría ~17 cm (1 dic). Una vista de la pareja entera sí lo actualiza.
 3. Se corre de lado hasta el eje de la pareja (hasta pasarlo, no 4 cm antes). Si a menos de 0,8 m hay algo que no es un cono, no se corre de lado: llega al eje avanzando y girando.
-4. **Con `--corregir` (30 nov):** quieto 0,5 s, mira los conos. Con los dos conos, se corre hasta el centro de la pareja. Con uno solo, pone el centro a 33 cm de ese cono, del lado hacia donde se venía corriendo (de lado se queda corto). Si el centro está a más de 3 cm, se corre y vuelve a mirar, como mucho 2 veces.
+4. **Con `--corregir` (30 nov):** quieto 0,5 s, mira los conos. Con los dos conos, se corre hasta el centro de la pareja. Con uno solo, pone el centro a media separación de ese cono (la separación que midió al alinearse: 25 cm con conos a 50 cm, 33 cm con 66 cm), del lado hacia donde se venía corriendo (de lado se queda corto). Si el centro está a más de 3 cm, se corre y vuelve a mirar, como mucho 2 veces.
 5. En CONOS cruza derecho por el eje, sin volver a apuntar con la cámara y sin soltar la pareja.
 
 Para qué: en la puerta del F3-03 el robot llega con ~45–55° de inclinación. Sin alinearse tocaba los conos. En las corridas de 16:25 y 16:49 quedó ~20 cm corrido, sobre todo porque la vista de «cono entero y pedazo» del paso 2 le corría el centro (documento 9); además, en el concreto agrietado antes del umbral las ruedas patinan de lado.
